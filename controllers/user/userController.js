@@ -305,6 +305,10 @@ const login = async (req, res) => {
             return res.render("login", { message: "Invalid email or password" });
         }
 
+        if (!user.password) {
+            return res.render("login", { message: "This account was registered with Google. Please log in using Google." });
+        }
+
         const passwordMatch = await bcrypt.compare(password, user.password);
         if (!passwordMatch) {
             return res.render("login", { message: "Invalid email or password" });
