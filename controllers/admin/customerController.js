@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const User=require("../../models/userSchema")
 
 
@@ -50,9 +51,9 @@ const customerBlocked = async (req, res) => {
     try {
       let id = req.params.id;
       await User.updateOne({ _id: id }, { $set: { isBlocked: true } });
-      res.status(200).json({ message: "User blocked successfully" });
+      res.status(STATUS_CODES.OK).json({ message: "User blocked successfully" });
     } catch (error) {
-      res.status(500).json({ message: "An error occurred", error });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ message: "An error occurred", error });
     }
   };
   
@@ -61,9 +62,9 @@ const customerUnBlocked = async (req, res) => {
     try {
       let id = req.params.id;
       await User.updateOne({ _id: id }, { $set: { isBlocked: false } });
-      res.status(200).json({ message: "User unblocked successfully" });
+      res.status(STATUS_CODES.OK).json({ message: "User unblocked successfully" });
     } catch (error) {
-      res.status(500).json({ message: "An error occurred", error });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ message: "An error occurred", error });
     }
   };
   

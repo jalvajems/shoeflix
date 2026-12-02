@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const Address = require('../../models/addressSchema');
 const Cart = require('../../models/cartSchema');
 const User = require('../../models/userSchema');
@@ -23,7 +24,7 @@ const loadCheckoutPage = async (req, res) => {
       const userId = req.session.user;
       const user = await User.findById(userId);
       if (!user) {
-        return res.status(404).render('error', { message: 'User not found' });
+        return res.status(STATUS_CODES.NOT_FOUND).render('error', { message: 'User not found' });
       }
   
       const addresses = await Address.findOne({ userId });
@@ -130,7 +131,7 @@ const loadCheckoutPage = async (req, res) => {
       });
     } catch (error) {
       console.error("Error in loadCheckoutPage:", error);
-      res.status(500).json({ error: error.message });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
     }
   };
   const processCheckout = async (req, res) => {
@@ -139,24 +140,24 @@ const loadCheckoutPage = async (req, res) => {
       const userId = req.session.user;
   
       const cart = await Cart.findOne({ userId }).populate('items.productId');
-      if (!cart) return res.status(400).json({ error: 'Cart is empty' });
+      if (!cart) return res.status(STATUS_CODES.BAD_REQUEST).json({ error: 'Cart is empty' });
   
       // Stock and Product Status Validation
       for (const item of cart.items) {
         const product = await Product.findById(item.productId);
         if (!product) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             error: `Product ${item.productId.productName} not found`,
           });
         }
         if (product.isBlocked) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             error: `Product ${product.productName} is currently unavailable`,
           });
         }
         const variant = product.variants.find((v) => v.size === item.size);
         if (!variant || variant.quantity < item.quantity) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             error: `Insufficient stock for ${product.productName} (Size: ${item.size})`,
           });
         }
@@ -164,7 +165,7 @@ const loadCheckoutPage = async (req, res) => {
   
       const addressDoc = await Address.findOne({ userId });
       const address = addressDoc.address.id(addressId);
-      if (!address) return res.status(400).json({ error: 'Invalid address' });
+      if (!address) return res.status(STATUS_CODES.BAD_REQUEST).json({ error: 'Invalid address' });
   
       const GST_RATE = 0.18;
       let totalPrice = 0;
@@ -236,7 +237,7 @@ const loadCheckoutPage = async (req, res) => {
           }
           if (totalPrice + totalGST < coupon.minimumPrice) {
             return res
-              .status(400)
+              .status(STATUS_CODES.BAD_REQUEST)
               .json({
                 error: `Minimum order amount of ₹${coupon.minimumPrice} required`,
               });
@@ -255,11 +256,11 @@ const loadCheckoutPage = async (req, res) => {
       if (paymentMethod === "wallet") {
         const user = await User.findById(userId);
         if (!user) {
-          return res.status(400).json({ error: "User not found" });
+          return res.status(STATUS_CODES.BAD_REQUEST).json({ error: "User not found" });
         }
         const walletBalance = user.wallet || 0;
         if (walletBalance < finalAmount) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             success: false,
             error: "Insufficient wallet balance. Please add funds or choose another payment method.",
           });
@@ -280,7 +281,7 @@ const loadCheckoutPage = async (req, res) => {
   
       // Add COD restriction for orders above ₹5000
       if (paymentMethod === "COD" && finalAmount > 5000) {
-        return res.status(400).json({
+        return res.status(STATUS_CODES.BAD_REQUEST).json({
           success: false,
           error: "Cash on Delivery is not available for orders above ₹5000. Please choose another payment method.",
         });
@@ -325,14 +326,14 @@ const loadCheckoutPage = async (req, res) => {
         );
       }
   
-      return res.status(200).json({
+      return res.status(STATUS_CODES.OK).json({
         success: true,
         orderId: order.orderId,
         message: "Order placed successfully",
       });
     } catch (error) {
       console.error("Error in processCheckout:", error);
-      res.status(500).json({ error: "Internal server error", details: error.message });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: "Internal server error", details: error.message });
     }
   };
   
@@ -343,32 +344,32 @@ const loadCheckoutPage = async (req, res) => {
       const userId = req.session.user;
   
       if (!userId) {
-        return res.status(404).json({ success: false, message: 'User not found' });
+        return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'User not found' });
       }
   
       const cart = await Cart.findOne({ userId }).populate('items.productId');
       if (!cart || cart.items.length === 0) {
-        return res.status(404).json({ success: false, message: 'Your Cart is Empty' });
+        return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Your Cart is Empty' });
       }
   
       // Stock and Product Status Validation
       for (const item of cart.items) {
         const product = await Product.findById(item.productId);
         if (!product) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             success: false,
             message: `Product ${item.productId.productName} not found`,
           });
         }
         if (product.isBlocked) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             success: false,
             message: `Product ${product.productName} is currently unavailable`,
           });
         }
         const variant = product.variants.find(v => v.size === item.size);
         if (!variant || variant.quantity < item.quantity) {
-          return res.status(400).json({
+          return res.status(STATUS_CODES.BAD_REQUEST).json({
             success: false,
             message: `Insufficient stock for ${product.productName} (Size: ${item.size})`,
           });
@@ -378,7 +379,7 @@ const loadCheckoutPage = async (req, res) => {
       const addressDoc = await Address.findOne({ userId });
       const address = addressDoc.address.id(addressId);
       if (!address) {
-        return res.status(400).json({ success: false, message: 'Invalid address' });
+        return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Invalid address' });
       }
   
       const GST_RATE = 0.18;
@@ -443,7 +444,7 @@ const loadCheckoutPage = async (req, res) => {
             couponDiscount = Math.min(couponDiscount, totalPrice + totalGST);
           }
           if (totalPrice + totalGST < coupon.minimumPrice) {
-            return res.status(400).json({ error: `Minimum order amount of ₹${coupon.minimumPrice} required` });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ error: `Minimum order amount of ₹${coupon.minimumPrice} required` });
           }
           coupon.userIds.push(userId);
           coupon.usedCount += 1;
@@ -489,7 +490,7 @@ const loadCheckoutPage = async (req, res) => {
   
       await newOrder.save();
   
-      res.status(200).json({
+      res.status(STATUS_CODES.OK).json({
         success: true,
         razorpayKeyId: process.env.RAZORPAY_KEY_ID,
         razorpayOrderId: razorpayOrder.id,
@@ -500,7 +501,7 @@ const loadCheckoutPage = async (req, res) => {
       });
     } catch (error) {
       console.error("Error creating Razorpay order:", error);
-      res.status(500).json({ success: false, message: "Failed to create order", details: error.message });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to create order", details: error.message });
     }
   };
 // Update verifyRazorpayPayment to include offer and coupon discounts
@@ -510,7 +511,7 @@ const verifyRazorpayPayment = async (req, res) => {
     const userId = req.session.user;
 
     if (!userId) {
-      return res.status(404).json({ success: false, message: 'User not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'User not found' });
     }
 
     const expectedSignature = crypto
@@ -519,12 +520,12 @@ const verifyRazorpayPayment = async (req, res) => {
       .digest("hex");
 
     if (expectedSignature !== razorpaySignature) {
-      return res.status(400).json({ success: false, message: "Invalid payment signature" });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "Invalid payment signature" });
     }
 
     const order = await Order.findOne({ orderId }).populate('orderItems.product');
     if (!order) {
-      return res.status(404).json({ success: false, message: "Order not found" });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: "Order not found" });
     }
 
     // Validate stock availability before updating
@@ -532,7 +533,7 @@ const verifyRazorpayPayment = async (req, res) => {
       const product = await Product.findById(item.product);
       const variant = product.variants.find(v => v.size === item.variants.size);
       if (!variant || variant.quantity < item.variants.quantity) {
-        return res.status(400).json({
+        return res.status(STATUS_CODES.BAD_REQUEST).json({
           success: false,
           message: `Insufficient stock for ${item.name} (${item.variants.size})`
         });
@@ -568,14 +569,14 @@ const verifyRazorpayPayment = async (req, res) => {
 
     delete req.session.appliedCoupon;
 
-    res.status(200).json({
+    res.status(STATUS_CODES.OK).json({
       success: true,
       message: "Payment verified successfully",
       orderId: updatedOrder.orderId
     });
   } catch (error) {
     console.error("Error verifying payment:", error);
-    res.status(500).json({
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: error.message || "Payment verification failed"
     });
@@ -586,7 +587,7 @@ const handlePaymentDismissal = async (req, res) => {
     const { orderId, addressId, reason } = req.body;
     const order = await Order.findOne({ orderId });
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     const userId = order.userId;
@@ -615,10 +616,10 @@ const handlePaymentDismissal = async (req, res) => {
     );
 
     console.log(`Payment dismissed for order ${orderId}. Reason: ${reason}`);
-    res.status(200).json({ success: true, message: 'Payment dismissal handled' });
+    res.status(STATUS_CODES.OK).json({ success: true, message: 'Payment dismissal handled' });
   } catch (error) {
     console.error("Error handling payment dismissal:", error);
-    res.status(500).json({ success: false, message: "Failed to handle payment dismissal" });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to handle payment dismissal" });
   }
 };
 //razorpay failure-------------------------------
@@ -628,7 +629,7 @@ const loadOrderFailurePage = async (req, res) => {
       const userId = req.session.user;
       const user = await User.findById(userId);
       if (!user) {
-        return res.status(404).render('error', { message: 'User not found' });
+        return res.status(STATUS_CODES.NOT_FOUND).render('error', { message: 'User not found' });
       }
 
       res.render('order-failure', {
@@ -640,7 +641,7 @@ const loadOrderFailurePage = async (req, res) => {
       });
   } catch (error) {
       console.error('Error in loadOrderFailurePage:', error);
-      res.status(500).json({ error: error.message });
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
   }
 };
 const createRazorpayOrderForRetry = async (req, res) => {
@@ -649,12 +650,12 @@ const createRazorpayOrderForRetry = async (req, res) => {
     const userId = req.session.user;
 
     if (!userId) {
-      return res.status(404).json({ success: false, message: 'User not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'User not found' });
     }
 
     const order = await Order.findOne({ orderId });
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     // Use existing order details
@@ -672,7 +673,7 @@ const createRazorpayOrderForRetry = async (req, res) => {
     order.paymentDetails.razorpayOrderId = razorpayOrder.id;
     await order.save();
 
-    res.status(200).json({
+    res.status(STATUS_CODES.OK).json({
       success: true,
       razorpayKeyId: process.env.RAZORPAY_KEY_ID,
       razorpayOrderId: razorpayOrder.id,
@@ -681,7 +682,7 @@ const createRazorpayOrderForRetry = async (req, res) => {
     });
   } catch (error) {
     console.error("Error creating Razorpay order for retry:", error);
-    res.status(500).json({ success: false, message: "Failed to create order", details: error.message });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to create order", details: error.message });
   }
 };
 
@@ -706,7 +707,7 @@ const addressPost = async (req, res) => {
         res.redirect('/checkout');
     } catch (error) {
         console.error("Error in addressPost:", error);
-        res.status(500).json({ error: error.message });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
     }
 };
 
@@ -717,11 +718,11 @@ const loadEditAddress = async (req, res) => {
         const addressDoc = await Address.findOne({ userId });
         const address = addressDoc.address.id(addressId);
 
-        if (!address) return res.status(404).json({ error: 'Address not found' });
+        if (!address) return res.status(STATUS_CODES.NOT_FOUND).json({ error: 'Address not found' });
         return res.render('checkout-edit-address', { address });
     } catch (error) {
         console.log("loadedit error========", error.message);
-        return res.status(500).json({ error: error.message });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
     }
 };
 
@@ -736,7 +737,7 @@ console.log("address========",address);
 console.log("addressDoc========",addressDoc);
 
 
-        if (!address) return res.status(404).json({ error: 'Address not found' });
+        if (!address) return res.status(STATUS_CODES.NOT_FOUND).json({ error: 'Address not found' });
 
         if (req.body.isDefault === 'true') {
             addressDoc.address.forEach(addr => (addr.isDefault = false));
@@ -747,7 +748,7 @@ console.log("addressDoc========",addressDoc);
         return res.redirect('/checkout');
     } catch (error) {
         console.error("Error in editAddress:", error);
-        res.status(500).json({ error: error.message });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
     }
 };
 
@@ -757,11 +758,11 @@ const loadThankYouPage = async (req, res) => {
       
         const order = await Order.findOne({ orderId: req.query.orderId }).populate('orderItems.product');
         console.log("order passed in thankupage======",order.orderItems)
-        if (!order) return res.status(404).json({ error: 'Order not found' });
+        if (!order) return res.status(STATUS_CODES.NOT_FOUND).json({ error: 'Order not found' });
         res.render('thankyou', { order });
     } catch (error) {
         console.error("Error in loadThankYouPage:", error);
-        res.status(500).json({ error: error.message });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ error: error.message });
     }
 };
 
@@ -772,11 +773,11 @@ const cancelOrder = async (req, res) => {
 
         const order = await Order.findById(orderId).populate('userId');
         if (!order) {
-            return res.status(404).json({ success: false, message: 'Order not found' });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
         }
 
         if (order.status !== 'Pending' && order.status !== 'Processing') {
-            return res.status(400).json({ success: false, message: 'Cannot cancel this order' });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Cannot cancel this order' });
         }
 
 
@@ -813,7 +814,7 @@ const cancelOrder = async (req, res) => {
         res.json({ success: true, message: 'Order cancelled successfully' });
     } catch (error) {
         console.error('Error cancelling order:', error);
-        res.status(500).json({ success: false, message: 'An error occurred while cancelling the order.' });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'An error occurred while cancelling the order.' });
     }
 };
 const cancelProduct = async (req, res) => {
@@ -824,16 +825,16 @@ const cancelProduct = async (req, res) => {
 
         const order = await Order.findById(orderId).populate('userId');
         if (!order) {
-            return res.status(404).json({ success: false, message: 'Order not found' });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
         }
 
         if (order.status !== 'Pending' && order.status !== 'Processing') {
-            return res.status(400).json({ success: false, message: 'Cannot cancel this product' });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Cannot cancel this product' });
         }
 
         const item = order.orderItems.id(itemId);
         if (!item) {
-            return res.status(404).json({ success: false, message: 'Product not found in order' });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Product not found in order' });
         }
 
         const refundAmount = item.price * item.variants.quantity;
@@ -875,7 +876,7 @@ const cancelProduct = async (req, res) => {
         res.json({ success: true, message: 'Product cancelled successfully' });
     } catch (error) {
         console.error('Error cancelling product:', error);
-        res.status(500).json({ success: false, message: 'An error occurred while cancelling the product.' });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'An error occurred while cancelling the product.' });
     }
 };
 
@@ -922,7 +923,7 @@ const returnProduct = async (req, res) => {
         await order.save();
         res.json({ success: true, message: 'Return requested successfully' });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: error.message });
     }
 };
 const requestCancelOrder = async (req, res) => {
@@ -933,11 +934,11 @@ const requestCancelOrder = async (req, res) => {
 
     const order = await Order.findOne({ _id: orderId, userId });
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     if (order.status !== 'Pending' && order.status !== 'Processing') {
-      return res.status(400).json({ success: false, message: 'Cancellation can only be requested for Pending or Processing orders' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Cancellation can only be requested for Pending or Processing orders' });
     }
 
     order.status = 'Cancellation Requested';
@@ -948,7 +949,7 @@ const requestCancelOrder = async (req, res) => {
     res.json({ success: true, message: 'Cancellation request sent successfully' });
   } catch (error) {
     console.error('Error requesting order cancellation:', error);
-    res.status(500).json({ success: false, message: 'Failed to request cancellation' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Failed to request cancellation' });
   }
 };
 const downloadInvoice = async (req, res) => {
@@ -970,11 +971,11 @@ const downloadInvoice = async (req, res) => {
           .lean();
 
       console.log("Inside invoice", order);
-      if (!order) return res.status(404).send('Order not found');
+      if (!order) return res.status(STATUS_CODES.NOT_FOUND).send('Order not found');
 
       // Access the first address in the array (or the specific address you want to display)
       const selectedAddress = order.address && order.address.length > 0 ? order.address[0] : null;
-      if (!selectedAddress) return res.status(404).send('Address not found');
+      if (!selectedAddress) return res.status(STATUS_CODES.NOT_FOUND).send('Address not found');
 
       // Initialize PDF document
       const doc = new PDFDocument({
@@ -1112,7 +1113,7 @@ const downloadInvoice = async (req, res) => {
       doc.end();
   } catch (error) {
       console.error('Error generating invoice:', error);
-      res.status(500).send('Error generating invoice');
+      res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send('Error generating invoice');
   }
 };
 

@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../constants/statusCodes');
 const User=require("../models/userSchema")
 
 
@@ -9,7 +10,7 @@ const userAuth = async (req, res, next) => {
         if (!userData || userData.isBlocked) {
           req.session.destroy((err) => {
             if (err) {
-              return res.status(500).send("Error destroying session")
+              return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Error destroying session")
             }
             return res.redirect('/login')
           });
@@ -21,7 +22,7 @@ const userAuth = async (req, res, next) => {
       }
     } catch (err) {
       console.error("User authentication error:", err)
-      return res.status(500).send("Internal Server Error")
+      return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Internal Server Error")
     }
   }
   

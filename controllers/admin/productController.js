@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const Product = require("../../models/productSchema")
 const Category = require("../../models/categorySchema")
 const User = require("../../models/userSchema")
@@ -45,12 +46,12 @@ const addProducts = async (req, res) => {
             }
             
             if (!products.category || products.category.trim() === "") {
-                return res.status(400).json({ message: "Please select a valid category" });
+                return res.status(STATUS_CODES.BAD_REQUEST).json({ message: "Please select a valid category" });
             }
             
             const categoryId = await Category.findOne({ name: products.category });
             if (!categoryId) {
-                return res.status(400).json({ message: "Invalid category name" });
+                return res.status(STATUS_CODES.BAD_REQUEST).json({ message: "Invalid category name" });
             }
 
             const sizes = Array.isArray(products.size) ? products.size : [products.size];
@@ -71,7 +72,7 @@ const addProducts = async (req, res) => {
             }
 
             if (variants.length === 0) {
-                return res.status(400).json({ message: "Please add at least one valid variant with quantity" });
+                return res.status(STATUS_CODES.BAD_REQUEST).json({ message: "Please add at least one valid variant with quantity" });
             }
 
             const newProduct = new Product({
@@ -89,13 +90,13 @@ const addProducts = async (req, res) => {
             console.log("this newproduct", newProduct);
             
             await newProduct.save();
-            return res.status(200).json({ message: "Product added successfully" });
+            return res.status(STATUS_CODES.OK).json({ message: "Product added successfully" });
         } else {
-            return res.status(400).json({ message: "Product already exists, please try with another name" });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ message: "Product already exists, please try with another name" });
         }
     } catch (error) {
         console.error("Error saving products ", error);
-        return res.status(500).json({ message: "An error occurred while adding the product" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ message: "An error occurred while adding the product" });
     }
 };
 const getAllProducts = async (req, res) => {
@@ -148,10 +149,10 @@ const blockProduct = async(req, res) => {
     try {
         const productId = req.params.id;
         await Product.updateOne({_id: productId}, {$set: {isBlocked: true}});        
-        res.status(200).json({message: "Product blocked successfully"})
+        res.status(STATUS_CODES.OK).json({message: "Product blocked successfully"})
     } catch (error) {
         console.log(error);
-        res.status(500).json({message: "An error occurred", error});
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({message: "An error occurred", error});
     }
 }
 
@@ -159,10 +160,10 @@ const unblockProduct = async(req, res) => {
     try {
         const productId = req.params.id;
         await Product.updateOne({_id: productId}, {$set: {isBlocked: false}})
-        res.status(200).json({message: "Product unblocked successfully"})
+        res.status(STATUS_CODES.OK).json({message: "Product unblocked successfully"})
     } catch (error) {
         console.log(error);
-        res.status(500).json({message: "An error occurred", error});
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({message: "An error occurred", error});
     }
 }
 
@@ -196,7 +197,7 @@ const editProduct = async(req, res) => {
         });
          
         if (existingProduct) {
-            return res.status(400).render("edit-product", {
+            return res.status(STATUS_CODES.BAD_REQUEST).render("edit-product", {
                 error: "Product with this name already exists",
                 product: await Product.findById(productId),
                 cat: await Category.find({})
@@ -260,7 +261,7 @@ const editProduct = async(req, res) => {
         console.log("Full error details:", error.message, error.stack);
         
         // Render error page with more context
-        return res.status(500).render("admin-error", { 
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("admin-error", { 
             message: "Failed to update product",
             error: error.message
         });
@@ -294,7 +295,7 @@ const deleteSingleImage = async (req, res) => {
 
     } catch (error) {
         console.error("❌ Error:", error);
-        return res.status(500).json({ status: false, message: "Internal Server Error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal Server Error" });
     }
 };
 
@@ -322,7 +323,7 @@ const updateProductStock = async (req, res) => {
         );
         
         if (!updatedProduct) {
-            return res.status(404).json({ status: false, message: "Product not found" });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ status: false, message: "Product not found" });
         }
         
         return res.json({ 
@@ -332,7 +333,7 @@ const updateProductStock = async (req, res) => {
         });
     } catch (error) {
         console.error("Error updating stock:", error);
-        return res.status(500).json({ status: false, message: "Internal Server Error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal Server Error" });
     }
 };
 

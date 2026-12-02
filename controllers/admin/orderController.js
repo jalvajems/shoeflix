@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const Order = require('../../models/orderSchema');
 const Product = require('../../models/productSchema');
 const User = require('../../models/userSchema');
@@ -37,7 +38,7 @@ console.log("what's inside the order in orderController========",orders);
     });
   } catch (error) {
     console.error('Error loading orders:', error);
-    res.status(500).render('admin/pageerror', { message: 'Failed to load orders' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render('admin/pageerror', { message: 'Failed to load orders' });
   }
 };
 
@@ -53,13 +54,13 @@ const loadOrderDetails = async (req, res) => {
       });
 
     if (!order) {
-      return res.status(404).render('admin/pageerror', { message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).render('admin/pageerror', { message: 'Order not found' });
     }
 
     res.render('order-details', { order });
   } catch (error) {
     console.error('Error loading order details:', error);
-    res.status(500).render('pageerror', { message: 'Failed to load order details' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render('pageerror', { message: 'Failed to load order details' });
   }
 };
 
@@ -71,15 +72,15 @@ const updateOrderStatus = async (req, res) => {
 
     const order = await Order.findById(orderId);
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     const currentStatus = order.status;
     if (currentStatus === 'Delivered' || currentStatus === 'Cancelled') {
-      return res.status(400).json({ success: false, message: 'Cannot update Delivered or Cancelled orders' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Cannot update Delivered or Cancelled orders' });
     }
     if (currentStatus === 'Shipped' && (status === 'Pending' || status === 'Processing')) {
-      return res.status(400).json({ success: false, message: 'Cannot revert Shipped status to Pending or Processing' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'Cannot revert Shipped status to Pending or Processing' });
     }
 
     order.status = status;
@@ -89,7 +90,7 @@ const updateOrderStatus = async (req, res) => {
     res.json({ success: true, message: 'Order status updated successfully', reload: true });
   } catch (error) {
     console.error('Error updating order status:', error);
-    res.status(500).json({ success: false, message: 'Server error' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Server error' });
   }
 };
 
@@ -100,12 +101,12 @@ const approveReturnRequest = async (req, res) => {
 
     const order = await Order.findById(orderId).populate('userId');
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     const item = order.orderItems.id(productId);
     if (!item || item.returnStatus !== 'Requested') {
-      return res.status(400).json({ success: false, message: 'No active return request for this item' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'No active return request for this item' });
     }
 
     const refundAmount = item.price * item.variants.quantity;
@@ -159,7 +160,7 @@ const approveReturnRequest = async (req, res) => {
     res.json({ success: true, message: 'Return approved successfully', reload: true });
   } catch (error) {
     console.error('Error approving return:', error);
-    res.status(500).json({ success: false, message: 'Failed to approve return' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Failed to approve return' });
   }
 };
 
@@ -170,12 +171,12 @@ const rejectReturnRequest = async (req, res) => {
 
     const order = await Order.findById(orderId).populate('userId');
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     const item = order.orderItems.id(productId);
     if (!item || item.returnStatus !== 'Requested') {
-      return res.status(400).json({ success: false, message: 'No active return request for this item' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'No active return request for this item' });
     }
 
     item.returnStatus = 'Rejected';
@@ -204,7 +205,7 @@ const rejectReturnRequest = async (req, res) => {
     res.json({ success: true, message: 'Return rejected successfully', reload: true });
   } catch (error) {
     console.error('Error rejecting return:', error);
-    res.status(500).json({ success: false, message: 'Failed to reject return' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Failed to reject return' });
   }
 };
 
@@ -215,11 +216,11 @@ const approveCancellationRequest = async (req, res) => {
 
     const order = await Order.findById(orderId).populate('userId');
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     if (order.status !== 'Cancellation Requested') {
-      return res.status(400).json({ success: false, message: 'No active cancellation request for this order' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'No active cancellation request for this order' });
     }
 
     order.status = 'Cancelled';
@@ -259,7 +260,7 @@ const approveCancellationRequest = async (req, res) => {
     res.json({ success: true, message: 'Cancellation approved successfully', reload: true });
   } catch (error) {
     console.error('Error approving cancellation:', error);
-    res.status(500).json({ success: false, message: 'Failed to approve cancellation' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Failed to approve cancellation' });
   }
 };
 
@@ -270,11 +271,11 @@ const rejectCancellationRequest = async (req, res) => {
 
     const order = await Order.findById(orderId);
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: 'Order not found' });
     }
 
     if (order.status !== 'Cancellation Requested') {
-      return res.status(400).json({ success: false, message: 'No active cancellation request for this order' });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: 'No active cancellation request for this order' });
     }
 
     order.status = order.cancellationRequestedAt > order.createdOn ? 'Processing' : 'Pending';
@@ -285,7 +286,7 @@ const rejectCancellationRequest = async (req, res) => {
     res.json({ success: true, message: 'Cancellation request rejected successfully', reload: true });
   } catch (error) {
     console.error('Error rejecting cancellation:', error);
-    res.status(500).json({ success: false, message: 'Failed to reject cancellation' });
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: 'Failed to reject cancellation' });
   }
 };
 

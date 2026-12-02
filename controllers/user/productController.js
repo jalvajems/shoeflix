@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const Product = require("../../models/productSchema");
 const User = require("../../models/userSchema");
 const Category = require("../../models/categorySchema");
@@ -115,7 +116,7 @@ const submitReview = async (req, res) => {
         const userId = req.session.user;
 
         if (!userId) {
-            return res.status(401).json({ success: false, message: "Please log in to submit a review." });
+            return res.status(STATUS_CODES.UNAUTHORIZED).json({ success: false, message: "Please log in to submit a review." });
         }
 
         const orders = await Order.find({
@@ -124,7 +125,7 @@ const submitReview = async (req, res) => {
             "orderItems.product": productId
         });
         if (orders.length === 0) {
-            return res.status(403).json({
+            return res.status(STATUS_CODES.FORBIDDEN).json({
                 success: false,
                 message: "You can only review products you have purchased and received."
             });
@@ -132,7 +133,7 @@ const submitReview = async (req, res) => {
 
   const existingReview = await Review.findOne({ productId, userId });
         if (existingReview) {
-            return res.status(400).json({
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
                 success: false,
                 message: "You have already reviewed this product."
             });
@@ -154,10 +155,10 @@ const submitReview = async (req, res) => {
             ratingCount: reviews.length
         });
 
-        res.status(200).json({ success: true, message: "Review submitted successfully!" });
+        res.status(STATUS_CODES.OK).json({ success: true, message: "Review submitted successfully!" });
     } catch (error) {
         console.error("Error submitting review:", error);
-        res.status(500).json({ success: false, message: "Failed to submit review." });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to submit review." });
     }
 };
 

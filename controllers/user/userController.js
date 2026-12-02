@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const User = require('../../models/userSchema')
 const Category=require("../../models/categorySchema")
 const Product=require("../../models/productSchema")
@@ -31,7 +32,7 @@ const loadHomepage = async (req, res) => {
             if (userData.isBlocked) {
                 req.session.destroy((err) => {
                     if (err) {
-                        return res.status(500).send('Error in logging out');
+                        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send('Error in logging out');
                     }
                     res.redirect('/login');
                 });
@@ -48,7 +49,7 @@ const loadHomepage = async (req, res) => {
         }
     } catch (error) {
         console.log("Error loading homepage:", error);
-        res.status(500).send("Server error");
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Server error");
     }
 };
 const loadShopping = async (req, res) => {
@@ -111,7 +112,7 @@ const loadShopping = async (req, res) => {
         
     } catch (error) {
         console.log('Shop page not loading:', error);
-        res.status(500).send('Server error');
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send('Server error');
     }
 };
 
@@ -122,7 +123,7 @@ const loadSignup = async (req, res) => {
 
     } catch (error) {
         console.log('home page not loading :', error);
-        res.status(500).send('server error')
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send('server error')
     }
 }
 
@@ -248,12 +249,12 @@ const verifyOtp=async(req,res)=>{
             req.session.user=saveUserData._id;
             res.json({success:true,redirectUrl:"/"})
         }else{
-            res.status(400).json({success:false,message:"Invalid OTP , Please try again"})
+            res.status(STATUS_CODES.BAD_REQUEST).json({success:false,message:"Invalid OTP , Please try again"})
         }
         
     } catch (error) {
         console.error("Error Verifying OTP",error)
-        res.status(500).json({success:false,message:"An error occured"})
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"An error occured"})
     }
 }
 
@@ -261,7 +262,7 @@ const resendOtp=async (req,res)=>{
     try {
         const {email}=req.session.userData
         if(!email){
-            return res.status(400).json({success:false,message:"Email not found in session"})
+            return res.status(STATUS_CODES.BAD_REQUEST).json({success:false,message:"Email not found in session"})
         }
         const otp =generateOtp();
         req.session.userOtp=otp;
@@ -269,14 +270,14 @@ const resendOtp=async (req,res)=>{
         const emailSent=await sendVerificationEmail(email,otp)
         if(emailSent){
             console.log("Resend OTP",otp);
-            res.status(200).json({success:true,message:"OTP send successfullyjjjjjj"})
+            res.status(STATUS_CODES.OK).json({success:true,message:"OTP send successfullyjjjjjj"})
 
         }else{
-            res.status(500).json({success:false,message:"Failed tio resend the OTP. Please try again"})
+            res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"Failed tio resend the OTP. Please try again"})
         }
         }catch (error) {
         console.error("Error resending OTP",error)
-        res.status(500).json({success:false,message:"Internal Server Error. Please try again"})
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"Internal Server Error. Please try again"})
     }
 }
 
@@ -326,13 +327,13 @@ const login = async (req, res) => {
         req.session.save((err) => {
             if (err) {
                 console.log("Session save error:", err);
-                return res.status(500).send("Server Error");
+                return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Server Error");
             }
             return res.redirect("/");
         });
     } catch (error) {
         console.log("Login error:", error);
-        res.status(500).send("Server Error");
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Server Error");
     }
 };
 const logout = (req, res) => {
@@ -353,7 +354,7 @@ const loadProfile = async (req, res) => {
         res.render("profile", { user });
     } catch (error) {
         console.log(error);
-        res.status(500).send("Server Error");
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).send("Server Error");
     }
 };
 

@@ -177,7 +177,7 @@ const editCoupon = async (req, res) => {
     }
 
     if (errors.length > 0) {
-      return res.status(400).json({ status: false, message: errors.join('. '), errors });
+      return res.status(STATUS_CODES.BAD_REQUEST).json({ status: false, message: errors.join('. '), errors });
     }
 
     const couponUpdate = await Coupon.findByIdAndUpdate(
@@ -195,17 +195,17 @@ const editCoupon = async (req, res) => {
     );
 
     if (!couponUpdate) {
-      return res.status(404).json({ status: false, message: 'Coupon not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ status: false, message: 'Coupon not found' });
     }
 
-    res.status(200).json({ 
+    res.status(STATUS_CODES.OK).json({ 
       status: true, 
       message: 'Coupon updated successfully', 
       coupon: couponUpdate 
     });
   } catch (error) {
     console.error('Error in editCoupon:', error);
-    res.status(500).json({ 
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ 
       status: false, 
       message: 'Error updating coupon', 
       error: error.message 
@@ -218,12 +218,12 @@ const deleteCoupon = async (req, res) => {
     const { couponId } = req.params;
     const coupon = await Coupon.findByIdAndDelete(couponId);
     if (!coupon) {
-      return res.status(404).json({ status: false, message: 'Coupon not found' });
+      return res.status(STATUS_CODES.NOT_FOUND).json({ status: false, message: 'Coupon not found' });
     }
-    res.status(200).json({ status: true, message: 'Coupon deleted successfully' });
+    res.status(STATUS_CODES.OK).json({ status: true, message: 'Coupon deleted successfully' });
   } catch (error) {
     console.error('Error in deleteCoupon:', error);
-    res.status(500).json({ 
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ 
       status: false, 
       message: 'Error deleting coupon', 
       error: error.message 

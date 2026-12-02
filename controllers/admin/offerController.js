@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const Offer = require("../../models/offerSchema");
 const Product = require("../../models/productSchema");
 const Category = require("../../models/categorySchema");
@@ -73,7 +74,7 @@ const loadOffer = async (req, res) => {
         res.render("offer", { products, categories });
     } catch (error) {
         console.error("Error loading offer page:", error);
-        res.status(500).render("error", { message: "Error loading offer page" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("error", { message: "Error loading offer page" });
     }
 };
 
@@ -102,7 +103,7 @@ const offerList = async (req, res) => {
         });
     } catch (error) {
         console.error("Error fetching offers:", error);
-        res.status(500).render("error", { message: "Error fetching offers" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("error", { message: "Error fetching offers" });
     }
 };
 
@@ -112,12 +113,12 @@ const getOffer = async (req, res) => {
             .populate("productId", "productName")
             .populate("categoryId", "name");
         if (!offer) {
-            return res.status(404).json({ success: false, message: "Offer not found" });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: "Offer not found" });
         }
-        res.status(200).json({ success: true, offer });
+        res.status(STATUS_CODES.OK).json({ success: true, offer });
     } catch (error) {
         console.error("Error fetching offer:", error);
-        res.status(500).json({ success: false, message: "Error fetching offer" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Error fetching offer" });
     }
 };
 
@@ -126,7 +127,7 @@ const addOffer = async (req, res) => {
         const { name, type, discountType, discountValue, productId, categoryId, startDate, endDate } = req.body;
 
         if (!name || !type || !discountType || !discountValue || !startDate || !endDate) {
-            return res.status(400).json({ success: false, message: "All fields are required." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "All fields are required." });
         }
 
         const offer = new Offer({
@@ -149,10 +150,10 @@ const addOffer = async (req, res) => {
             await applyCategoryOffer(offer);
         }
 
-        res.status(200).json({ success: true, message: "Offer added successfully." });
+        res.status(STATUS_CODES.OK).json({ success: true, message: "Offer added successfully." });
     } catch (error) {
         console.error("Error adding offer:", error);
-        res.status(500).json({ success: false, message: error.message || "Error adding offer" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: error.message || "Error adding offer" });
     }
 };
 
@@ -162,16 +163,16 @@ const updateOffer = async (req, res) => {
         const { name, discountType, discountValue, startDate, endDate, status } = req.body;
 
         if (!name || !discountType || !discountValue || !startDate || !endDate) {
-            return res.status(400).json({ success: false, message: "All fields are required." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "All fields are required." });
         }
 
         const parsedDiscountValue = parseFloat(discountValue);
         if (isNaN(parsedDiscountValue) || parsedDiscountValue <= 0) {
-            return res.status(400).json({ success: false, message: "Discount Value must be a positive number." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "Discount Value must be a positive number." });
         }
 
         if (discountType === "percentage" && parsedDiscountValue > 100) {
-            return res.status(400).json({ success: false, message: "Percentage discount cannot exceed 100%." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "Percentage discount cannot exceed 100%." });
         }
 
         const start = new Date(startDate);
@@ -179,16 +180,16 @@ const updateOffer = async (req, res) => {
         const today = new Date().setHours(0, 0, 0, 0);
 
         if (start < today) {
-            return res.status(400).json({ success: false, message: "Start Date cannot be in the past." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "Start Date cannot be in the past." });
         }
 
         if (end <= start) {
-            return res.status(400).json({ success: false, message: "End Date must be after Start Date." });
+            return res.status(STATUS_CODES.BAD_REQUEST).json({ success: false, message: "End Date must be after Start Date." });
         }
 
         const offer = await Offer.findById(offerId);
         if (!offer) {
-            return res.status(404).json({ success: false, message: "Offer not found" });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: "Offer not found" });
         }
 
         if (offer.type === "product") {
@@ -214,10 +215,10 @@ const updateOffer = async (req, res) => {
             }
         }
 
-        res.status(200).json({ success: true, message: "Offer updated successfully" });
+        res.status(STATUS_CODES.OK).json({ success: true, message: "Offer updated successfully" });
     } catch (error) {
         console.error("Error updating offer:", error);
-        res.status(500).json({ success: false, message: "Error updating offer" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Error updating offer" });
     }
 };
 const removeOffer = async (req, res) => {
@@ -225,7 +226,7 @@ const removeOffer = async (req, res) => {
         const { offerId } = req.params;
         const offer = await Offer.findById(offerId);
         if (!offer) {
-            return res.status(404).render("error", { message: "Offer not found" });
+            return res.status(STATUS_CODES.NOT_FOUND).render("error", { message: "Offer not found" });
         }
 
         if (offer.type === "product") {
@@ -238,7 +239,7 @@ const removeOffer = async (req, res) => {
         res.redirect("/admin/offer-list");
     } catch (error) {
         console.error("Error removing offer:", error);
-        res.status(500).render("error", { message: "Error removing offer" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("error", { message: "Error removing offer" });
     }
 };
 const getCategoryProducts = async (req, res) => {
@@ -246,12 +247,12 @@ const getCategoryProducts = async (req, res) => {
         const categoryId = req.params.categoryId;
         const products = await Product.find({ category: categoryId }, 'regularPrice');
         if (!products || products.length === 0) {
-            return res.status(404).json({ success: false, message: "No products found in this category" });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ success: false, message: "No products found in this category" });
         }
-        res.status(200).json({ success: true, products });
+        res.status(STATUS_CODES.OK).json({ success: true, products });
     } catch (error) {
         console.error("Error fetching category products:", error);
-        res.status(500).json({ success: false, message: "Error fetching category products" });
+        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Error fetching category products" });
     }
 };
 

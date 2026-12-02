@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 const User = require("../../models/userSchema");
 const Address = require("../../models/addressSchema");
 const Order = require("../../models/orderSchema");
@@ -110,7 +111,7 @@ const verifyForgotPassOtp = async (req, res) => {
       res.json({ success: false, message: "OTP not matching" });
     }
   } catch (error) {
-    return res.status(500).json({ success: false, message: "An error occurred. Please try again" });
+    return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "An error occurred. Please try again" });
   }
 };
 
@@ -132,13 +133,13 @@ const resendOtp = async (req, res) => {
     const emailSent = await sendVerificationEmail(email, otp);
     if (emailSent) {
       console.log("resend otp", otp);
-      return res.status(200).json({ success: true, message: "OTP resend successfully" });
+      return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP resend successfully" });
     } else {
-      return res.status(500).json({ success: false, message: "Failed to resend OTP. Please try again." });
+      return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to resend OTP. Please try again." });
     }
   } catch (error) {
     console.error("Error in resend otp", error);
-    return res.status(500).json({ success: false, message: "Internal Server Error" });
+    return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Internal Server Error" });
   }
 };
 const postNewPassword = async (req, res) => {
@@ -235,7 +236,7 @@ const updateProfile = async (req, res) => {
     );
 
     if (!updatedUser) {
-      return res.status(200).json({
+      return res.status(STATUS_CODES.OK).json({
         success: false,
         message: 'User not found'
       });
@@ -247,7 +248,7 @@ const updateProfile = async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating profile:', error);
-    res.status(500).json({
+    res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: 'Error updating profile'
     });
@@ -522,7 +523,7 @@ const deleteAddress = async (req, res) => {
     const addressId = req.query.id;
     const findAddress = await Address.findOne({ "address._id": addressId });
     if (!findAddress) {
-      return res.status(404).send("Address not found");
+      return res.status(STATUS_CODES.NOT_FOUND).send("Address not found");
     }
 
     await Address.updateOne(

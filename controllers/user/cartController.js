@@ -1,3 +1,4 @@
+const STATUS_CODES = require('../../constants/statusCodes');
 // cartController.js
 const mongoose = require("mongoose");
 const User = require("../../models/userSchema");
@@ -26,7 +27,7 @@ const checkCartQuantity = async (req, res) => {
         return res.json({ status: true, quantity });
     } catch (error) {
         console.error("Error checking cart quantity:", error);
-        return res.status(500).json({ status: false, message: "Internal server error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal server error" });
     }
 };
 
@@ -47,7 +48,7 @@ const checkStock = async (req, res) => {
         return res.json({ status: true, availableStock: variant.quantity });
     } catch (error) {
         console.error("Error checking stock:", error);
-        return res.status(500).json({ status: false, message: "Internal server error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal server error" });
     }
 };
 
@@ -165,7 +166,7 @@ const addToCart = async (req, res) => {
         return res.json({ status: true, message: "Product added to cart successfully" });
     } catch (error) {
         console.warn("Error adding to cart:", error);
-        return res.status(500).json({ status: false, message: "Failed to add to cart" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Failed to add to cart" });
     }
 };
 
@@ -233,7 +234,7 @@ const updateCartQuantity = async (req, res) => {
         });
     } catch (error) {
         console.warn("Error updating cart:", error);
-        return res.status(500).json({
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
             status: false,
             message: "An error occurred while updating the cart",
         });
@@ -247,7 +248,7 @@ const removeFromCart = async (req, res) => {
 
         const cart = await Cart.findOne({ userId: userId });
         if (!cart) {
-            return res.status(404).json({ status: false, message: "Cart not found" });
+            return res.status(STATUS_CODES.NOT_FOUND).json({ status: false, message: "Cart not found" });
         }
 
         cart.items = cart.items.filter(item => item._id.toString() !== cartItemId);
@@ -256,7 +257,7 @@ const removeFromCart = async (req, res) => {
         return res.json({ status: true, message: "Item removed from cart" });
     } catch (error) {
         console.error("Error removing from cart:", error);
-        return res.status(500).json({ status: false, message: "Internal Server Error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal Server Error" });
     }
 };
 
@@ -313,7 +314,7 @@ const validateCartForCheckout = async (req, res) => {
         return res.json({ status: true, message: "Cart is valid for checkout" });
     } catch (error) {
         console.error("Error validating cart for checkout:", error);
-        return res.status(500).json({ status: false, message: "Internal server error" });
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ status: false, message: "Internal server error" });
     }
 };
 
