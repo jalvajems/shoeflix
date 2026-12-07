@@ -84,8 +84,7 @@ router
 router.get('/logout', userController.logout);
 
 // Profile Management
-router.get('/productDetails/:id', userAuth, productController.productDetails);
-router.get('/productDetails/:Wid', userAuth,productController.productDetails);
+router.get('/productDetails/:id', productController.productDetails);
 router.post('/submit-review',userAuth, productController.submitReview);
 router.get("/forgot-password", profileController.getForgotPassPage);
 router.post("/forgot-email-valid", profileController.forgotEmailValid);

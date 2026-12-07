@@ -9,7 +9,16 @@ const Order = require("../../models/orderSchema");
 const productDetails = async (req, res) => {
     try {
         const userId = req.session.user;
-        const userData = await User.findById(userId);
+        const userData = userId ? await User.findById(userId) : null;
+        if (userData && userData.isBlocked) {
+            req.session.destroy((err) => {
+                if (err) {
+                    console.error("Error destroying blocked user session:", err);
+                }
+                return res.redirect("/login");
+            });
+            return;
+        }
         const productId = req.params.id;
 
         if (!productId) {
@@ -17,7 +26,7 @@ const productDetails = async (req, res) => {
         }
 
         let product = await Product.findById(productId).populate("category");
-        if (!product) {
+        if (!product || product.isBlocked) {
             return res.redirect("/pageNotFound");
         }
 
@@ -26,7 +35,7 @@ const productDetails = async (req, res) => {
         const reviews = await Review.find({ productId }).populate("userId", "name");
 
         let hasPurchased = false;
-        if (userId) {
+        if (userData) {
             const orders = await Order.find({
                 userId,
                 status: "Delivered", 
@@ -44,13 +53,13 @@ const productDetails = async (req, res) => {
             status: true
         });
 
-        const categoryOffers = await Offer.find({
+        const categoryOffers = findCategory ? await Offer.find({
             type: "category",
             categoryId: findCategory._id,
             startDate: { $lte: currentDate },
             endDate: { $gte: currentDate },
             status: true
-        });
+        }) : [];
 
         let bestOffer = null;
         let bestDiscount = 0;
@@ -83,17 +92,22 @@ const productDetails = async (req, res) => {
                 bestOfferName = offer.name;
             }
         }
-         let applied =product.regularPrice-bestDiscount
+         let applied = Math.max(0, product.regularPrice - bestDiscount);
         console.log("offer d details",bestOffer,bestDiscount);
-        product=await Product.findByIdAndUpdate({_id:productId},{$set:{salePrice:applied}})
+        product = await Product.findByIdAndUpdate(
+            { _id: productId },
+            { $set: { salePrice: applied } },
+            { new: true }
+        );
         // console.log("product details===================",product);
-        const relatedProduct = await Product.find({
-            category: findCategory,
+        const relatedProduct = findCategory ? await Product.find({
+            category: findCategory._id,
+            isBlocked: false,
             _id: { $ne: productId }
         })
             .sort({ createdAt: -1 })
             .limit(4)
-            .select("productName productImage salePrice regularPrice averageRating ratingCount");
+            .select("productName productImage salePrice regularPrice averageRating ratingCount") : [];
 
         return res.render("product-details", {
             user: userData,

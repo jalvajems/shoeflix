@@ -112,8 +112,11 @@
 									alt="<%= product.productName %>">
 							</a>
 							<div class="desc">
-								<h2 class="product-name"><%= product.productName %></h2>
+								<h2 class="product-name">
+									<a href="/productDetails/<%= product._id %>"><%= product.productName %></a>
+								</h2>
 								<span class="price">₹<%= product.salePrice %></span>
+								<a href="/productDetails/<%= product._id %>" class="btn btn-outline-primary btn-sm mt-2">View Details</a>
 							</div>
 						</div>
 					</div>
