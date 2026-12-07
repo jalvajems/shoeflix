@@ -10,6 +10,7 @@ const PDFDocument = require('pdfkit-table');
 const { format } = require('date-fns');
 const STATUS_CODES=require("../../constants/statusCodes")
 const MESSAGES=require("../../constants/messages")
+const { validateLoginInput } = require("../../helpers/validation")
 
 const pageerror=async(req,res)=>{
     res.render("pageerror")
@@ -137,28 +138,31 @@ const loadLogin=(req,res)=>{
     res.render("admin-login",{message:null})
 }
 
-const login=async(req,res)=>{
-    try{
-    const {password,email}=req.body;
-    const admin=await User.findOne({email,isAdmin:true});
-    console.log(admin)
-    if(admin){
-        const passwordMatch = await bcrypt.compare(password, admin.password);
-        if(passwordMatch){
-            req.session.admin=true;
-            req.session.adminData=admin;
-            return res.redirect("/admin/dashboard");
-        }else{
-            return res.redirect("/admin/login");
+const login = async (req, res) => {
+    try {
+        const validation = validateLoginInput(req.body);
+        if (!validation.valid) {
+            return res.status(STATUS_CODES.BAD_REQUEST).render("admin-login", { message: validation.message });
         }
-    }else{
-        return res.redirect("/admin/login");
+
+        const { password, email } = validation.data;
+        const admin = await User.findOne({ email, isAdmin: true });
+
+        if (admin && admin.password) {
+            const passwordMatch = await bcrypt.compare(password, admin.password);
+            if (passwordMatch) {
+                req.session.admin = true;
+                req.session.adminData = admin;
+                return res.redirect("/admin/dashboard");
+            }
+        }
+
+        return res.status(STATUS_CODES.UNAUTHORIZED).render("admin-login", { message: "Invalid email or password" });
+    } catch (error) {
+        console.log("login error", error);
+        return res.redirect('/admin/pageerror');
     }
-}catch(error){
-    console.log("login error",error);
-    return res.redirect('/admin/pageerror');
-}
-}
+};
 
 const createDateFilter = (filter, startDate, endDate) => {
     const now = new Date();

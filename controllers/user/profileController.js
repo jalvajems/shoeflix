@@ -6,8 +6,17 @@ const nodemailer = require("nodemailer");
 const bcrypt = require("bcrypt");
 const env = require("dotenv").config();
 const session = require("express-session");
-const { text } = require("express");
-const { read } = require("fs");
+const {
+  OTP_EXPIRY_MS,
+  normalizeEmail,
+  normalizeString,
+  isValidEmail,
+  isValidName,
+  isValidPhone,
+  verifySessionOtp,
+  validatePasswordResetInput,
+  validateAddressInput
+} = require("../../helpers/validation");
 
 // Password Resetting Functions
 function generateOtp() {
@@ -49,17 +58,12 @@ const sendVerificationEmail = async (email, otp) => {
 };
 
 const securePassword = async (password) => {
-  try {
-    const passwordHash = await bcrypt.hash(password, 10);
-    return passwordHash;
-  } catch (error) {
-    console.error(error);
-  }
+  const passwordHash = await bcrypt.hash(password, 10);
+  return passwordHash;
 };
 
 const getForgotPassPage = async (req, res) => {
   try {
-    console.log("reaching getforgot password");
     res.render("forgot-password");
   } catch (error) {
     res.redirect("/pageNotFound");
@@ -67,48 +71,55 @@ const getForgotPassPage = async (req, res) => {
 };
 const forgotEmailValid = async (req, res) => {
   try {
-    console.log('reached at forgot email valid');
-    const { email } = req.body;
+    const email = normalizeEmail(req.body.email);
 
-    // Check if the email matches the one from the login attempt
-    if (!req.session.loginEmail || email !== req.session.loginEmail) {
-      return res.render("forgot-password", {
-        message: "Please enter your email used to login"
+    if (!email || !isValidEmail(email)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("forgot-password", {
+        message: "Please enter a valid email address"
       });
     }
 
-    const findUser = await User.findOne({ email: email });
-    if (findUser) {
-      console.log('otp creating');
-      const otp = generateOtp();
-      const emailSent = await sendVerificationEmail(email, otp);
-      if (emailSent) {
-        req.session.userOtp = otp;
-        req.session.email = email;
-        res.render("forgotPass-otp");
-        console.log("OTP:", otp);
-      } else {
-        console.log('cant sent otp ');
-        res.json({ success: false, message: "Failed to send the OTP. Please try again" });
-      }
-    } else {
-      console.log('rendering forgot password');
-      res.render("forgot-password", {
+    const findUser = await User.findOne({ email });
+    if (!findUser) {
+      return res.status(STATUS_CODES.NOT_FOUND).render("forgot-password", {
         message: "User with this email does not exist!"
       });
     }
+
+    if (!findUser.password) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("forgot-password", {
+        message: "This account uses Google Sign-In. Please log in with Google."
+      });
+    }
+
+    const otp = generateOtp();
+    const emailSent = await sendVerificationEmail(email, otp);
+    if (emailSent) {
+      req.session.userOtp = otp;
+      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+      req.session.email = email;
+      req.session.passwordResetVerified = false;
+      return res.render("forgotPass-otp");
+    } else {
+      return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("forgot-password", {
+        message: "Failed to send the OTP. Please try again"
+      });
+    }
   } catch (error) {
-    res.redirect("/pageNotFound");
+    console.error("Error in forgotEmailValid:", error);
+    return res.redirect("/pageNotFound");
   }
 };
 const verifyForgotPassOtp = async (req, res) => {
-  console.log('verifying forgot password...');
   try {
-    const enteredOtp = req.body.otp;
-    if (enteredOtp === req.session.userOtp) {
+    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    if (otpCheck.valid) {
+      req.session.passwordResetVerified = true;
+      req.session.userOtp = null;
+      req.session.otpExpiresAt = null;
       return res.json({ success: true, redirectUrl: "/reset-password" });
     } else {
-      res.json({ success: false, message: "OTP not matching" });
+      return res.json({ success: false, message: otpCheck.message });
     }
   } catch (error) {
     return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "An error occurred. Please try again" });
@@ -116,8 +127,10 @@ const verifyForgotPassOtp = async (req, res) => {
 };
 
 const getResetPassPage = async (req, res) => {
-  console.log('reached at get reset passpage');
   try {
+    if (!req.session.passwordResetVerified || !req.session.email) {
+      return res.redirect(req.session.user ? "/change-password" : "/forgot-password");
+    }
     return res.render("reset-password");
   } catch (error) {
     return res.redirect("/pageNotFound");
@@ -125,15 +138,22 @@ const getResetPassPage = async (req, res) => {
 };
 
 const resendOtp = async (req, res) => {
-  console.log("reached resend otp");
   try {
+    const email = req.session.email;
+    if (!email) {
+      return res.status(STATUS_CODES.BAD_REQUEST).json({
+        success: false,
+        message: "Verification session expired. Please try again."
+      });
+    }
+
     const otp = generateOtp();
     req.session.userOtp = otp;
-    const email = req.session.email;
+    req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+
     const emailSent = await sendVerificationEmail(email, otp);
     if (emailSent) {
-      console.log("resend otp", otp);
-      return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP resend successfully" });
+      return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP resent successfully" });
     } else {
       return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to resend OTP. Please try again." });
     }
@@ -143,27 +163,33 @@ const resendOtp = async (req, res) => {
   }
 };
 const postNewPassword = async (req, res) => {
-  console.log('postnewpassword...');
   try {
-    const { newPass1, newPass2 } = req.body;
-    const email = req.session.email;
-    if (newPass1 === newPass2) {
-      const passwordHash = await securePassword(newPass1);
-      await User.updateOne(
-        { email: email },
-        { $set: { password: passwordHash } }
-      );
-      // Clear session data after successful reset
-      req.session.loginEmail = null;
-      req.session.userOtp = null;
-      req.session.email = null;
-      return res.redirect("/login");
-    } else {
-      return res.render("reset-password", { message: 'Passwords do not match' });
+    if (!req.session.passwordResetVerified || !req.session.email) {
+      return res.redirect(req.session.user ? "/change-password" : "/forgot-password");
     }
+
+    const validation = validatePasswordResetInput(req.body);
+    if (!validation.valid) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("reset-password", { message: validation.message });
+    }
+
+    const email = req.session.email;
+    const passwordHash = await securePassword(validation.password);
+    await User.updateOne(
+      { email: email },
+      { $set: { password: passwordHash } }
+    );
+
+    req.session.loginEmail = null;
+    req.session.userOtp = null;
+    req.session.otpExpiresAt = null;
+    req.session.email = null;
+    req.session.passwordResetVerified = false;
+
+    return res.redirect("/login");
   } catch (error) {
     console.error('error---------', error);
-    return res.redirect("/PageNotFound");
+    return res.redirect("/pageNotFound");
   }
 };
 const loadUserProfile = async (req, res) => {
@@ -227,16 +253,31 @@ const loadUserProfile = async (req, res) => {
 const updateProfile = async (req, res) => {
   try {
     const userId = req.session.user;
-    const { username, mobile } = req.body;
+    const name = normalizeString(req.body.name || req.body.username);
+    const phone = normalizeString(req.body.phone || req.body.mobile);
+
+    if (!isValidName(name)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).json({
+        success: false,
+        message: 'Name must be 2-50 characters and contain only letters and spaces'
+      });
+    }
+
+    if (!isValidPhone(phone)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).json({
+        success: false,
+        message: 'Please enter a valid 10-digit phone number'
+      });
+    }
 
     const updatedUser = await User.findByIdAndUpdate(
       userId,
-      { username, mobile },
+      { name, phone },
       { new: true }
     );
 
     if (!updatedUser) {
-      return res.status(STATUS_CODES.OK).json({
+      return res.status(STATUS_CODES.NOT_FOUND).json({
         success: false,
         message: 'User not found'
       });
@@ -258,7 +299,6 @@ const updateProfile = async (req, res) => {
 // Change Email Functions
 const changeEmail = async (req, res) => {
   try {
-    console.log("reached email changing page");
     res.render("change-email");
   } catch (error) {
     res.redirect("/pageNotFound");
@@ -267,45 +307,48 @@ const changeEmail = async (req, res) => {
 
 const changeEmailValid = async (req, res) => {
   try {
-    console.log("changing the email");
-    const { email } = req.body;
-    const userExists = await User.findOne({ email });
-    if (userExists) {
-      const otp = generateOtp();
-      const emailSent = await sendVerificationEmail(email, otp);
-      if (emailSent) {
-        req.session.userOtp = otp;
-        req.session.userData = req.body;
-        req.session.email = email;
-        res.render("change-email-otp");
-        console.log("Email sent:", email);
-        console.log("OTP", otp);
-      } else {
-        res.json("email-error");
-      }
+    const email = normalizeEmail(req.body.email);
+    const userId = req.session.user;
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("change-email", {
+        message: "Please enter a valid email address"
+      });
+    }
+
+    const currentUser = await User.findById(userId);
+    if (!currentUser || currentUser.email !== email) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("change-email", {
+        message: "Please enter your current email address"
+      });
+    }
+
+    const otp = generateOtp();
+    const emailSent = await sendVerificationEmail(email, otp);
+    if (emailSent) {
+      req.session.userOtp = otp;
+      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+      req.session.email = email;
+      req.session.emailChangeVerified = false;
+      return res.render("change-email-otp");
     } else {
-      res.render("change-email", {
-        message: "user with this email is not exist"
+      return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("change-email", {
+        message: "Failed to send OTP. Please try again"
       });
     }
   } catch (error) {
-    res.redirect("/pageNotFound");
+    console.error("Error in changeEmailValid:", error);
+    return res.redirect("/pageNotFound");
   }
 };
 
 const verifyEmailOtp = async (req, res) => {
   try {
-    console.log("verifying email otp");
-    const enteredOtp = req.body.otp;
-    if (!enteredOtp || !req.session.userOtp) {
-      return res.json({
-        success: false,
-        message: "Invalid OTP verification attempt"
-      });
-    }
-
-    if (enteredOtp === req.session.userOtp) {
-      req.session.userData = req.body.userData;
+    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    if (otpCheck.valid) {
+      req.session.emailChangeVerified = true;
+      req.session.userOtp = null;
+      req.session.otpExpiresAt = null;
       return res.json({
         success: true,
         redirectUrl: "/update-email"
@@ -313,7 +356,7 @@ const verifyEmailOtp = async (req, res) => {
     } else {
       return res.json({
         success: false,
-        message: "The OTP you entered is incorrect. Please try again."
+        message: otpCheck.message
       });
     }
   } catch (error) {
@@ -327,7 +370,7 @@ const verifyEmailOtp = async (req, res) => {
 
 const getUpdateEmailPage = async (req, res) => {
   try {
-    if (!req.session.userOtp) {
+    if (!req.session.emailChangeVerified) {
       return res.redirect("/change-email");
     }
     return res.render('update-email', { message: null });
@@ -339,19 +382,42 @@ const getUpdateEmailPage = async (req, res) => {
 
 const updateEmail = async (req, res) => {
   try {
-    const newEmail = req.body.email;
+    if (!req.session.emailChangeVerified) {
+      return res.redirect("/change-email");
+    }
+
+    const newEmail = normalizeEmail(req.body.email);
     const userId = req.session.user;
 
-    const emailExists = await User.findOne({ email: newEmail, _id: { $ne: userId } });
+    if (!newEmail || !isValidEmail(newEmail)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("update-email", {
+        message: "Please enter a valid email address."
+      });
+    }
 
+    const currentUser = await User.findById(userId);
+    if (currentUser && currentUser.email === newEmail) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("update-email", {
+        message: "Please enter a different email address from your current email."
+      });
+    }
+
+    const emailExists = await User.findOne({ email: newEmail, _id: { $ne: userId } });
     if (emailExists) {
-      return res.render("update-email", { message: "This email already exists. Please try again with a new email." });
+      return res.status(STATUS_CODES.BAD_REQUEST).render("update-email", {
+        message: "This email already exists. Please try again with a new email."
+      });
     }
 
     await User.findByIdAndUpdate(userId, { email: newEmail });
+    req.session.emailChangeVerified = false;
+    req.session.email = null;
+    req.session.userOtp = null;
+    req.session.otpExpiresAt = null;
+
     return res.redirect("/userProfile?tab=dashboard");
   } catch (error) {
-    console.error("The error is here", error);
+    console.error("Error updating email:", error);
     return res.redirect("/pageNotFound");
   }
 };
@@ -367,31 +433,42 @@ const changePassword = async (req, res) => {
 
 const changePasswordValid = async (req, res) => {
   try {
-    const { email } = req.body;
+    const email = normalizeEmail(req.body.email);
     const userId = req.session.user;
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("change-password", {
+        message: "Please enter a valid email address"
+      });
+    }
 
     const currentUser = await User.findOne({ _id: userId });
 
     if (!currentUser) {
-      return res.render("change-password", { message: "User not exist with this email" });
+      return res.status(STATUS_CODES.NOT_FOUND).render("change-password", { message: "User not exist with this email" });
+    }
+
+    if (!currentUser.password) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("change-password", {
+        message: "This account uses Google Sign-In. Password cannot be changed here."
+      });
     }
 
     if (currentUser.email !== email) {
-      return res.render("change-password", { message: "Please enter current email" });
+      return res.status(STATUS_CODES.BAD_REQUEST).render("change-password", { message: "Please enter current email" });
     }
 
     const otp = generateOtp();
     const emailSent = await sendVerificationEmail(email, otp);
     if (emailSent) {
       req.session.userOtp = otp;
-      req.session.userData = req.body;
+      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
       req.session.email = email;
+      req.session.passwordResetVerified = false;
 
-      console.log("OTP:", otp);
       return res.render("change-password-otp");
     } else {
-      return res.json({
-        success: false,
+      return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("change-password", {
         message: "Failed to send OTP. Please try again"
       });
     }
@@ -403,10 +480,11 @@ const changePasswordValid = async (req, res) => {
 
 const verifyChangePassOtp = (req, res) => {
   try {
-    const enteredOtp = req.body.otp;
-
-    if (enteredOtp === req.session.userOtp) {
-      req.session.userData = req.body.userData;
+    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    if (otpCheck.valid) {
+      req.session.passwordResetVerified = true;
+      req.session.userOtp = null;
+      req.session.otpExpiresAt = null;
       return res.json({
         success: true,
         redirectUrl: "/reset-password"
@@ -414,7 +492,7 @@ const verifyChangePassOtp = (req, res) => {
     } else {
       return res.json({
         success: false,
-        message: "The OTP you entered is incorrect. Please try again."
+        message: otpCheck.message
       });
     }
   } catch (error) {
@@ -438,18 +516,28 @@ const addAddress = async (req, res) => {
 const postAddAddress = async (req, res) => {
   try {
     const userId = req.session.user;
+    const validation = validateAddressInput(req.body);
+    if (!validation.valid) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("add-address", {
+        user: userId,
+        message: validation.message
+      });
+    }
+
     const userData = await User.findOne({ _id: userId });
-    const { addressType, name, city, landMark, state, pincode, phone, altPhone } = req.body;
+    if (!userData) {
+      return res.redirect("/login");
+    }
 
     const userAddress = await Address.findOne({ userId: userData._id });
     if (!userAddress) {
       const newAddress = new Address({
         userId: userData._id,
-        address: [{ addressType, name, city, landMark, state, pincode, phone, altPhone }]
+        address: [validation.data]
       });
       await newAddress.save();
     } else {
-      userAddress.address.push({ addressType, name, city, landMark, state, pincode, phone, altPhone });
+      userAddress.address.push(validation.data);
       await userAddress.save();
     }
     return res.redirect("/userProfile?tab=address");
@@ -463,7 +551,7 @@ const editAddress = async (req, res) => {
   try {
     const addressId = req.query.id;
     const user = req.session.user;
-    const currAddress = await Address.findOne({ "address._id": addressId });
+    const currAddress = await Address.findOne({ userId: user, "address._id": addressId });
     if (!currAddress) {
       return res.redirect("/pageNotFound");
     }
@@ -485,27 +573,29 @@ const editAddress = async (req, res) => {
 
 const postEditAddress = async (req, res) => {
   try {
-    const data = req.body;
     const addressId = req.query.id;
     const user = req.session.user;
-    const findAddress = await Address.findOne({ "address._id": addressId });
+    const findAddress = await Address.findOne({ userId: user, "address._id": addressId });
     if (!findAddress) {
       return res.redirect("/pageNotFound");
     }
+
+    const validation = validateAddressInput(req.body);
+    if (!validation.valid) {
+      return res.status(STATUS_CODES.BAD_REQUEST).render("edit-address", {
+        address: { _id: addressId, ...req.body },
+        user,
+        message: validation.message
+      });
+    }
+
     await Address.updateOne(
-      { "address._id": addressId },
+      { userId: user, "address._id": addressId },
       {
         $set: {
           "address.$": {
             _id: addressId,
-            addressType: data.addressType,
-            name: data.name,
-            city: data.city,
-            landMark: data.landMark,
-            pincode: data.pincode,
-            state: data.state,
-            phone: data.phone,
-            altPhone: data.altPhone,
+            ...validation.data
           }
         }
       }
@@ -521,13 +611,14 @@ const postEditAddress = async (req, res) => {
 const deleteAddress = async (req, res) => {
   try {
     const addressId = req.query.id;
-    const findAddress = await Address.findOne({ "address._id": addressId });
+    const userId = req.session.user;
+    const findAddress = await Address.findOne({ userId, "address._id": addressId });
     if (!findAddress) {
       return res.status(STATUS_CODES.NOT_FOUND).send("Address not found");
     }
 
     await Address.updateOne(
-      { "address._id": addressId },
+      { userId, "address._id": addressId },
       {
         $pull: {
           address: {

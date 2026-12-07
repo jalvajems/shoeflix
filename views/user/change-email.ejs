@@ -8,6 +8,9 @@
    <div class="card mx-auto card-login col-4">
        <div class="card-body">
            <h4 class="card-title mb-4">Enter Current Email</h4>
+           <% if (typeof message !== 'undefined' && message) { %>
+               <div class="alert alert-danger"><%= message %></div>
+           <% } %>
            <form method="post" action="/change-email" onsubmit="return validateLoginForm()">
                <div class="mb-3">
                    <input class="form-control" name="email" placeholder="Email" type="text" id="email">

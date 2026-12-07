@@ -5,6 +5,12 @@ const Product=require("../../models/productSchema")
 const env = require("dotenv").config();
 const nodemailer = require("nodemailer")
 const bcrypt=require("bcrypt")
+const {
+    OTP_EXPIRY_MS,
+    verifySessionOtp,
+    validateSignupInput,
+    validateLoginInput
+} = require("../../helpers/validation")
 
 
 const pageNotFound = async (req, res) => {
@@ -168,118 +174,126 @@ async function sendVerificationEmail(email, otp) {
 
 
 
-console.log("just bfr enter to post signup");
 const signup = async (req, res) => {
-    console.log("enter to post signup");
     try {
-        const{name,phone,password,cPassword,email}=req.body;
-
-
-        //checking password
-        console.log('checkpass');
-        if (password !== cPassword) {
-            return res.render("signup", { message: "Password do not match" })
+        const validation = validateSignupInput(req.body);
+        if (!validation.valid) {
+            return res.status(STATUS_CODES.BAD_REQUEST).render("signup", { message: validation.message });
         }
 
+        const { name, phone, email, password } = validation.data;
 
-        const findUser = await User.findOne({ email })//searching for email in schema
-        console.log('findusert',findUser);
-        console.log('checkmail');
+        const findUser = await User.findOne({ email });
         if (findUser) {
-            return res.render("signup", { message: "User with this email already exists" })
+            return res.status(STATUS_CODES.BAD_REQUEST).render("signup", { message: "User with this email already exists" });
         }
 
-
-        console.log('otp generating function is calling');
-        const otp = generateOtp();//storing the returned otp from the function
-        
-
-        console.log("waiting sendVerificationEmail");        
+        const otp = generateOtp();
         const emailSent = await sendVerificationEmail(email, otp);
 
-
         if (!emailSent) {
-            return res.render("signup", { message: "Failed to send OTP verification email. Please check server email credentials." })
+            return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("signup", {
+                message: "Failed to send OTP verification email. Please check server email credentials."
+            });
         }
 
-
+        const passwordHash = await securePassword(password);
         req.session.userOtp = otp;
-        req.session.userData = {name,phone, email, password }
+        req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+        req.session.userData = { name, phone, email, passwordHash };
 
-
-        res.render("verify-otp")
-        console.log("OTP Sent", otp);
-
-
+        return res.render("verify-otp");
     } catch (error) {
-        console.error('sign error', error)
-        res.redirect("/pageNotFound")
+        console.error('sign error', error);
+        return res.redirect("/pageNotFound");
     }
-}
+};
 
 
-const securePassword=async(password)=>{
+const securePassword = async (password) => {
+    const passwordHash = await bcrypt.hash(password, 10);
+    return passwordHash;
+};
+
+
+const verifyOtp = async (req, res) => {
     try {
-        const passwordHash=await bcrypt.hash(password,10)
+        const user = req.session.userData;
+        if (!user || !user.email || !user.passwordHash) {
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
+                success: false,
+                message: "Signup session expired. Please sign up again."
+            });
+        }
 
-        return passwordHash;
+        const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+        if (!otpCheck.valid) {
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
+                success: false,
+                message: otpCheck.message
+            });
+        }
+
+        const existingUser = await User.findOne({ email: user.email });
+        if (existingUser) {
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
+                success: false,
+                message: "User with this email already exists"
+            });
+        }
+
+        const saveUserData = new User({
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            password: user.passwordHash
+        });
+
+        await saveUserData.save();
+        req.session.user = saveUserData._id;
+        req.session.userOtp = null;
+        req.session.otpExpiresAt = null;
+        req.session.userData = null;
+
+        return res.json({ success: true, redirectUrl: "/" });
     } catch (error) {
-        
+        console.error("Error Verifying OTP", error);
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "An error occured" });
     }
-}
+};
 
-
-const verifyOtp=async(req,res)=>{
+const resendOtp = async (req, res) => {
     try {
-        const{otp}=req.body;
-        console.log(otp);
-
-        if(otp===req.session.userOtp){
-            const user=req.session.userData
-            const passwordHash=await securePassword(user.password)
-
-            const saveUserData=new User({
-                name:user.name,
-                email:user.email,
-                phone:user.phone,
-                password:passwordHash
-            })
-
-            await saveUserData.save();
-            req.session.user=saveUserData._id;
-            res.json({success:true,redirectUrl:"/"})
-        }else{
-            res.status(STATUS_CODES.BAD_REQUEST).json({success:false,message:"Invalid OTP , Please try again"})
+        const userData = req.session.userData;
+        const email = userData && userData.email;
+        if (!email) {
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
+                success: false,
+                message: "Signup session expired. Please sign up again."
+            });
         }
-        
+
+        const otp = generateOtp();
+        req.session.userOtp = otp;
+        req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+
+        const emailSent = await sendVerificationEmail(email, otp);
+        if (emailSent) {
+            return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP sent successfully" });
+        } else {
+            return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
+                success: false,
+                message: "Failed to resend the OTP. Please try again"
+            });
+        }
     } catch (error) {
-        console.error("Error Verifying OTP",error)
-        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"An error occured"})
+        console.error("Error resending OTP", error);
+        return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
+            success: false,
+            message: "Internal Server Error. Please try again"
+        });
     }
-}
-
-const resendOtp=async (req,res)=>{
-    try {
-        const {email}=req.session.userData
-        if(!email){
-            return res.status(STATUS_CODES.BAD_REQUEST).json({success:false,message:"Email not found in session"})
-        }
-        const otp =generateOtp();
-        req.session.userOtp=otp;
-
-        const emailSent=await sendVerificationEmail(email,otp)
-        if(emailSent){
-            console.log("Resend OTP",otp);
-            res.status(STATUS_CODES.OK).json({success:true,message:"OTP send successfullyjjjjjj"})
-
-        }else{
-            res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"Failed tio resend the OTP. Please try again"})
-        }
-        }catch (error) {
-        console.error("Error resending OTP",error)
-        res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({success:false,message:"Internal Server Error. Please try again"})
-    }
-}
+};
 
 
 
@@ -296,34 +310,38 @@ const loadLogin=async(req,res)=>{
 }
 const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
-        // Store the email in session for later validation
+        const validation = validateLoginInput(req.body);
+        if (!validation.valid) {
+            return res.status(STATUS_CODES.BAD_REQUEST).render("login", { message: validation.message });
+        }
+
+        const { email, password } = validation.data;
         req.session.loginEmail = email;
 
         const user = await User.findOne({ email });
 
         if (!user) {
-            return res.render("login", { message: "Invalid email or password" });
+            return res.status(STATUS_CODES.UNAUTHORIZED).render("login", { message: "Invalid email or password" });
         }
 
         if (!user.password) {
-            return res.render("login", { message: "This account was registered with Google. Please log in using Google." });
+            return res.status(STATUS_CODES.BAD_REQUEST).render("login", {
+                message: "This account was registered with Google. Please log in using Google."
+            });
         }
 
         const passwordMatch = await bcrypt.compare(password, user.password);
         if (!passwordMatch) {
-            return res.render("login", { message: "Invalid email or password" });
+            return res.status(STATUS_CODES.UNAUTHORIZED).render("login", { message: "Invalid email or password" });
         }
 
         if (user.isBlocked) {
-            return res.render("login", { message: "Your account is blocked" });
+            return res.status(STATUS_CODES.FORBIDDEN).render("login", { message: "Your account is blocked" });
         }
 
         req.session.user = user._id;
-        console.log("User logged in with ID:", user._id);
-        
         req.session.isNewUser = false;
-        
+
         req.session.save((err) => {
             if (err) {
                 console.log("Session save error:", err);
