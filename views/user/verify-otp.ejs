@@ -57,7 +57,7 @@
 
     .resend-btn {
       margin-top: 10px;
-      background-color: #c5cacf;
+      background-color: #5c9cdd;
       color: #fff;
       border: none;
       padding: 10px;
@@ -174,11 +174,11 @@
         resendButton.disabled = true;
         resendButton.textContent = "Sending...";
 
-        const response = await $.ajax({
-          type: "POST",
-          url: "/resend-otp",
-          contentType: "application/json"
+        const res = await fetch("/resend-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" }
         });
+        const response = await res.json();
 
         if (response.success) {
           Swal.fire({
@@ -242,35 +242,47 @@ function validateOTP() {
         otpInput += input.value;
       });
 
-      $.ajax({
-        type: "POST",
-        url: "/verify-otp",
-        data: { otp: otpInput },
-        success: function(response) {
-          if (response.success) {
-            Swal.fire({
-              icon: 'success',
-              title: 'OTP Verified',
-              showConfirmButton: false,
-              timer: 1500,
-            }).then(() => {
-              window.location.href = response.redirectUrl;
-            });
-          } else {
-            Swal.fire({
-              icon: 'error',
-              title: 'Invalid OTP',
-              text: 'Please enter the correct OTP'
-            });
-          }
-        },
-        error: function() {
+      if (otpInput.length !== 6) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Invalid OTP',
+          text: 'Please enter all 6 digits of the OTP'
+        });
+        return false;
+      }
+
+      fetch("/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otp: otpInput })
+      })
+      .then(res => res.json())
+      .then(response => {
+        if (response.success) {
+          Swal.fire({
+            icon: 'success',
+            title: 'OTP Verified',
+            showConfirmButton: false,
+            timer: 1500,
+          }).then(() => {
+            window.location.href = response.redirectUrl;
+          });
+        } else {
           Swal.fire({
             icon: 'error',
-            title: 'Error',
-            text: 'Invalid OTP'
+            title: 'Invalid OTP',
+            text: response.message || 'Please enter the correct OTP'
           });
+          otpInputs.forEach(input => { input.value = ''; });
+          otpInputs[0].focus();
         }
+      })
+      .catch(() => {
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: 'An error occurred during verification. Please try again.'
+        });
       });
       return false;
     }

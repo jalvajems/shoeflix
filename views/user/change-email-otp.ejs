@@ -57,7 +57,7 @@
 
         .resend-btn {
             margin-top: 10px;
-            background-color: #c5cacf;
+            background-color: #5c9cdd;
             color: #fff;
             border: none;
             padding: 10px;
@@ -178,12 +178,12 @@
                 resendButton.textContent = "Sending...";
 
                 const response = await fetch("/resend-forgot-otp", {
-                    
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
                         "X-Requested-With": "XMLHttpRequest"
-                    }
+                    },
+                    body: JSON.stringify({ flow: "changeEmail" })
                 });
 
                 const data = await response.json();
@@ -265,12 +265,7 @@
         },
         body: JSON.stringify({ otp: otpInput })
     })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error('Network response was not ok');
-        }
-        return response.json();
-    })
+    .then(response => response.json())
     .then(data => {
         if (data.success) {
             console.log("success...verification...!");

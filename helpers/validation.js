@@ -1,4 +1,6 @@
 const OTP_EXPIRY_MS = 5 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const NAME_REGEX = /^[A-Za-z\s]{2,50}$/;
@@ -189,8 +191,88 @@ function validateAddressInput(body = {}) {
     };
 }
 
+function createOtpSession(req, flow, payload = {}) {
+    if (!req.session.otpFlows) {
+        req.session.otpFlows = {};
+    }
+    req.session.otpFlows[flow] = {
+        ...payload,
+        otp: payload.otp,
+        expiresAt: Date.now() + OTP_EXPIRY_MS,
+        lastSentAt: Date.now(),
+        attempts: 0,
+        verified: false
+    };
+    return req.session.otpFlows[flow];
+}
+
+function getOtpSession(req, flow) {
+    return req.session && req.session.otpFlows ? req.session.otpFlows[flow] || null : null;
+}
+
+function clearOtpSession(req, flow) {
+    if (req.session && req.session.otpFlows) {
+        delete req.session.otpFlows[flow];
+    }
+}
+
+function canResendOtp(sessionData) {
+    if (!sessionData || !sessionData.lastSentAt) {
+        return { allowed: true };
+    }
+    const elapsed = Date.now() - sessionData.lastSentAt;
+    if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+        const waitSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
+        return {
+            allowed: false,
+            waitSeconds,
+            message: `Please wait ${waitSeconds} second(s) before requesting a new OTP.`
+        };
+    }
+    return { allowed: true };
+}
+
+function verifyScopedOtp(req, flow, enteredOtp) {
+    const sessionData = getOtpSession(req, flow);
+    if (!sessionData || !sessionData.otp) {
+        return { valid: false, message: "OTP session has expired or is invalid. Please request a new OTP." };
+    }
+
+    if (sessionData.attempts >= MAX_OTP_ATTEMPTS) {
+        sessionData.otp = null;
+        return { valid: false, message: "Too many failed attempts. Please request a new OTP." };
+    }
+
+    const result = verifySessionOtp(enteredOtp, sessionData.otp, sessionData.expiresAt);
+    if (!result.valid) {
+        if (result.expired) {
+            sessionData.otp = null;
+            return result;
+        }
+        sessionData.attempts = (sessionData.attempts || 0) + 1;
+        if (sessionData.attempts >= MAX_OTP_ATTEMPTS) {
+            sessionData.otp = null;
+            return { valid: false, message: "Too many failed attempts. Please request a new OTP." };
+        }
+        const remaining = MAX_OTP_ATTEMPTS - sessionData.attempts;
+        return {
+            valid: false,
+            message: `${result.message} (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`
+        };
+    }
+
+    sessionData.verified = true;
+    sessionData.otp = null;
+    sessionData.expiresAt = null;
+    sessionData.attempts = 0;
+
+    return { valid: true, sessionData };
+}
+
 module.exports = {
     OTP_EXPIRY_MS,
+    OTP_RESEND_COOLDOWN_MS,
+    MAX_OTP_ATTEMPTS,
     normalizeString,
     normalizeEmail,
     isValidEmail,
@@ -199,6 +281,11 @@ module.exports = {
     isValidPassword,
     isValidOtpFormat,
     verifySessionOtp,
+    createOtpSession,
+    getOtpSession,
+    clearOtpSession,
+    canResendOtp,
+    verifyScopedOtp,
     validateSignupInput,
     validateLoginInput,
     validatePasswordResetInput,

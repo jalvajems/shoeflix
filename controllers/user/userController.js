@@ -7,7 +7,11 @@ const nodemailer = require("nodemailer")
 const bcrypt=require("bcrypt")
 const {
     OTP_EXPIRY_MS,
-    verifySessionOtp,
+    createOtpSession,
+    getOtpSession,
+    clearOtpSession,
+    canResendOtp,
+    verifyScopedOtp,
     validateSignupInput,
     validateLoginInput
 } = require("../../helpers/validation")
@@ -174,6 +178,19 @@ async function sendVerificationEmail(email, otp) {
 
 
 
+const loadVerifyOtp = async (req, res) => {
+    try {
+        const signupSession = getOtpSession(req, "signup");
+        if (!signupSession || !signupSession.userData) {
+            return res.redirect("/signup");
+        }
+        return res.render("verify-otp");
+    } catch (error) {
+        console.error("Error loading verify-otp page:", error);
+        return res.redirect("/pageNotFound");
+    }
+};
+
 const signup = async (req, res) => {
     try {
         const validation = validateSignupInput(req.body);
@@ -198,11 +215,18 @@ const signup = async (req, res) => {
         }
 
         const passwordHash = await securePassword(password);
-        req.session.userOtp = otp;
-        req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
-        req.session.userData = { name, phone, email, passwordHash };
+        createOtpSession(req, "signup", {
+            otp,
+            userData: { name, phone, email, passwordHash }
+        });
 
-        return res.render("verify-otp");
+        return req.session.save((err) => {
+            if (err) {
+                console.error("Session save error during signup:", err);
+                return res.redirect("/pageNotFound");
+            }
+            return res.redirect("/verify-otp");
+        });
     } catch (error) {
         console.error('sign error', error);
         return res.redirect("/pageNotFound");
@@ -218,7 +242,8 @@ const securePassword = async (password) => {
 
 const verifyOtp = async (req, res) => {
     try {
-        const user = req.session.userData;
+        const signupSession = getOtpSession(req, "signup");
+        const user = signupSession && signupSession.userData;
         if (!user || !user.email || !user.passwordHash) {
             return res.status(STATUS_CODES.BAD_REQUEST).json({
                 success: false,
@@ -226,7 +251,7 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+        const otpCheck = verifyScopedOtp(req, "signup", req.body.otp);
         if (!otpCheck.valid) {
             return res.status(STATUS_CODES.BAD_REQUEST).json({
                 success: false,
@@ -236,6 +261,7 @@ const verifyOtp = async (req, res) => {
 
         const existingUser = await User.findOne({ email: user.email });
         if (existingUser) {
+            clearOtpSession(req, "signup");
             return res.status(STATUS_CODES.BAD_REQUEST).json({
                 success: false,
                 message: "User with this email already exists"
@@ -251,11 +277,18 @@ const verifyOtp = async (req, res) => {
 
         await saveUserData.save();
         req.session.user = saveUserData._id;
-        req.session.userOtp = null;
-        req.session.otpExpiresAt = null;
-        req.session.userData = null;
+        clearOtpSession(req, "signup");
 
-        return res.json({ success: true, redirectUrl: "/" });
+        return req.session.save((err) => {
+            if (err) {
+                console.error("Session save error during verifyOtp:", err);
+                return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
+                    success: false,
+                    message: "An error occured"
+                });
+            }
+            return res.json({ success: true, redirectUrl: "/" });
+        });
     } catch (error) {
         console.error("Error Verifying OTP", error);
         return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "An error occured" });
@@ -264,7 +297,8 @@ const verifyOtp = async (req, res) => {
 
 const resendOtp = async (req, res) => {
     try {
-        const userData = req.session.userData;
+        const signupSession = getOtpSession(req, "signup");
+        const userData = signupSession && signupSession.userData;
         const email = userData && userData.email;
         if (!email) {
             return res.status(STATUS_CODES.BAD_REQUEST).json({
@@ -273,12 +307,21 @@ const resendOtp = async (req, res) => {
             });
         }
 
-        const otp = generateOtp();
-        req.session.userOtp = otp;
-        req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+        const cooldown = canResendOtp(signupSession);
+        if (!cooldown.allowed) {
+            return res.status(STATUS_CODES.BAD_REQUEST).json({
+                success: false,
+                message: cooldown.message
+            });
+        }
 
+        const otp = generateOtp();
         const emailSent = await sendVerificationEmail(email, otp);
         if (emailSent) {
+            signupSession.otp = otp;
+            signupSession.expiresAt = Date.now() + OTP_EXPIRY_MS;
+            signupSession.lastSentAt = Date.now();
+            signupSession.attempts = 0;
             return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP sent successfully" });
         } else {
             return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
@@ -607,6 +650,7 @@ module.exports = {
     loadShopping,
     pageNotFound,
     loadSignup,
+    loadVerifyOtp,
     signup,
     verifyOtp,
     resendOtp,

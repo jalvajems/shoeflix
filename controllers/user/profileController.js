@@ -13,10 +13,29 @@ const {
   isValidEmail,
   isValidName,
   isValidPhone,
-  verifySessionOtp,
+  createOtpSession,
+  getOtpSession,
+  clearOtpSession,
+  canResendOtp,
+  verifyScopedOtp,
   validatePasswordResetInput,
   validateAddressInput
 } = require("../../helpers/validation");
+
+const OTP_EMAIL_COPY = {
+  changeEmail: {
+    subject: "Your OTP to verify email change",
+    heading: "Use this OTP to verify your email change"
+  },
+  changePassword: {
+    subject: "Your OTP to change password",
+    heading: "Use this OTP to verify your password change"
+  },
+  forgotPassword: {
+    subject: "Your OTP for password reset",
+    heading: "Use this OTP to reset your password"
+  }
+};
 
 // Password Resetting Functions
 function generateOtp() {
@@ -29,9 +48,9 @@ function generateOtp() {
   return otp;
 }
 
-const sendVerificationEmail = async (email, otp) => {
-  console.log('reached at forgot email verification');
+const sendVerificationEmail = async (email, otp, purpose = "forgotPassword") => {
   try {
+    const copy = OTP_EMAIL_COPY[purpose] || OTP_EMAIL_COPY.forgotPassword;
     const transporter = nodemailer.createTransport({
       service: "gmail",
       port: 587,
@@ -45,12 +64,12 @@ const sendVerificationEmail = async (email, otp) => {
     const mailOptions = {
       from: process.env.NODEMAILER_EMAIL,
       to: email,
-      subject: "Your OTP for password reset",
-      text: `Your OTP is ${otp}`,
-      html: `<b><h4>Your OTP:${otp}</h4><br></b>`,
+      subject: copy.subject,
+      text: `${copy.heading}. Your OTP is ${otp}`,
+      html: `<p>${copy.heading}.</p><h4>Your OTP: ${otp}</h4>`,
     };
     const info = await transporter.sendMail(mailOptions);
-    return true;
+    return Boolean(info && info.accepted && info.accepted.length > 0);
   } catch (error) {
     console.error("error sending email", error);
     return false;
@@ -62,6 +81,20 @@ const securePassword = async (password) => {
   return passwordHash;
 };
 
+function resolveVerifiedPasswordFlow(req) {
+  const preferredOrder = req.session.user
+    ? ["changePassword", "forgotPassword"]
+    : ["forgotPassword", "changePassword"];
+
+  for (const flow of preferredOrder) {
+    const data = getOtpSession(req, flow);
+    if (data && data.verified && data.email) {
+      return { flow, data };
+    }
+  }
+  return null;
+}
+
 const getForgotPassPage = async (req, res) => {
   try {
     res.render("forgot-password");
@@ -69,6 +102,19 @@ const getForgotPassPage = async (req, res) => {
     res.redirect("/pageNotFound");
   }
 };
+
+const getForgotPassOtpPage = async (req, res) => {
+  try {
+    const sessionData = getOtpSession(req, "forgotPassword");
+    if (!sessionData || !sessionData.email) {
+      return res.redirect("/forgot-password");
+    }
+    return res.render("forgotPass-otp");
+  } catch (error) {
+    return res.redirect("/pageNotFound");
+  }
+};
+
 const forgotEmailValid = async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
@@ -93,13 +139,16 @@ const forgotEmailValid = async (req, res) => {
     }
 
     const otp = generateOtp();
-    const emailSent = await sendVerificationEmail(email, otp);
+    const emailSent = await sendVerificationEmail(email, otp, "forgotPassword");
     if (emailSent) {
-      req.session.userOtp = otp;
-      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
-      req.session.email = email;
-      req.session.passwordResetVerified = false;
-      return res.render("forgotPass-otp");
+      createOtpSession(req, "forgotPassword", { otp, email });
+      return req.session.save((err) => {
+        if (err) {
+          console.error("Session save error in forgotEmailValid:", err);
+          return res.redirect("/pageNotFound");
+        }
+        return res.redirect("/forgot-pass-otp");
+      });
     } else {
       return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("forgot-password", {
         message: "Failed to send the OTP. Please try again"
@@ -110,14 +159,20 @@ const forgotEmailValid = async (req, res) => {
     return res.redirect("/pageNotFound");
   }
 };
+
 const verifyForgotPassOtp = async (req, res) => {
   try {
-    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    const otpCheck = verifyScopedOtp(req, "forgotPassword", req.body.otp);
     if (otpCheck.valid) {
-      req.session.passwordResetVerified = true;
-      req.session.userOtp = null;
-      req.session.otpExpiresAt = null;
-      return res.json({ success: true, redirectUrl: "/reset-password" });
+      return req.session.save((err) => {
+        if (err) {
+          return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({
+            success: false,
+            message: "An error occurred. Please try again"
+          });
+        }
+        return res.json({ success: true, redirectUrl: "/reset-password" });
+      });
     } else {
       return res.json({ success: false, message: otpCheck.message });
     }
@@ -128,10 +183,14 @@ const verifyForgotPassOtp = async (req, res) => {
 
 const getResetPassPage = async (req, res) => {
   try {
-    if (!req.session.passwordResetVerified || !req.session.email) {
+    const verifiedFlow = resolveVerifiedPasswordFlow(req);
+    if (!verifiedFlow) {
       return res.redirect(req.session.user ? "/change-password" : "/forgot-password");
     }
-    return res.render("reset-password");
+    return res.render("reset-password", {
+      isLoggedIn: Boolean(req.session.user),
+      message: null
+    });
   } catch (error) {
     return res.redirect("/pageNotFound");
   }
@@ -139,7 +198,17 @@ const getResetPassPage = async (req, res) => {
 
 const resendOtp = async (req, res) => {
   try {
-    const email = req.session.email;
+    const requestedFlow = normalizeString(req.body && req.body.flow);
+    const candidateFlows = ["forgotPassword", "changePassword", "changeEmail"];
+    const activeFlow = candidateFlows.includes(requestedFlow)
+      ? requestedFlow
+      : candidateFlows.find((flow) => {
+          const data = getOtpSession(req, flow);
+          return data && data.email && !data.verified;
+        });
+
+    const sessionData = activeFlow ? getOtpSession(req, activeFlow) : null;
+    const email = sessionData && sessionData.email;
     if (!email) {
       return res.status(STATUS_CODES.BAD_REQUEST).json({
         success: false,
@@ -147,12 +216,21 @@ const resendOtp = async (req, res) => {
       });
     }
 
-    const otp = generateOtp();
-    req.session.userOtp = otp;
-    req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
+    const cooldown = canResendOtp(sessionData);
+    if (!cooldown.allowed) {
+      return res.status(STATUS_CODES.BAD_REQUEST).json({
+        success: false,
+        message: cooldown.message
+      });
+    }
 
-    const emailSent = await sendVerificationEmail(email, otp);
+    const otp = generateOtp();
+    const emailSent = await sendVerificationEmail(email, otp, activeFlow);
     if (emailSent) {
+      sessionData.otp = otp;
+      sessionData.expiresAt = Date.now() + OTP_EXPIRY_MS;
+      sessionData.lastSentAt = Date.now();
+      sessionData.attempts = 0;
       return res.status(STATUS_CODES.OK).json({ success: true, message: "OTP resent successfully" });
     } else {
       return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Failed to resend OTP. Please try again." });
@@ -162,31 +240,50 @@ const resendOtp = async (req, res) => {
     return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).json({ success: false, message: "Internal Server Error" });
   }
 };
+
 const postNewPassword = async (req, res) => {
   try {
-    if (!req.session.passwordResetVerified || !req.session.email) {
-      return res.redirect(req.session.user ? "/change-password" : "/forgot-password");
+    const isLoggedIn = Boolean(req.session.user);
+    const verifiedFlow = resolveVerifiedPasswordFlow(req);
+    if (!verifiedFlow) {
+      return res.redirect(isLoggedIn ? "/change-password" : "/forgot-password");
     }
 
     const validation = validatePasswordResetInput(req.body);
     if (!validation.valid) {
-      return res.status(STATUS_CODES.BAD_REQUEST).render("reset-password", { message: validation.message });
+      return res.status(STATUS_CODES.BAD_REQUEST).render("reset-password", {
+        isLoggedIn,
+        message: validation.message
+      });
     }
 
-    const email = req.session.email;
+    const email = verifiedFlow.data.email;
+    const existingUser = await User.findOne({ email });
+    if (!existingUser) {
+      clearOtpSession(req, verifiedFlow.flow);
+      return res.redirect(isLoggedIn ? "/userProfile" : "/login");
+    }
+
+    if (existingUser.password) {
+      const samePassword = await bcrypt.compare(validation.password, existingUser.password);
+      if (samePassword) {
+        return res.status(STATUS_CODES.BAD_REQUEST).render("reset-password", {
+          isLoggedIn,
+          message: "New password must be different from your current password"
+        });
+      }
+    }
+
     const passwordHash = await securePassword(validation.password);
     await User.updateOne(
-      { email: email },
+      { email },
       { $set: { password: passwordHash } }
     );
 
     req.session.loginEmail = null;
-    req.session.userOtp = null;
-    req.session.otpExpiresAt = null;
-    req.session.email = null;
-    req.session.passwordResetVerified = false;
+    clearOtpSession(req, verifiedFlow.flow);
 
-    return res.redirect("/login");
+    return res.redirect(isLoggedIn ? "/userProfile?tab=dashboard" : "/login");
   } catch (error) {
     console.error('error---------', error);
     return res.redirect("/pageNotFound");
@@ -305,6 +402,18 @@ const changeEmail = async (req, res) => {
   }
 };
 
+const getChangeEmailOtpPage = async (req, res) => {
+  try {
+    const sessionData = getOtpSession(req, "changeEmail");
+    if (!sessionData || !sessionData.email) {
+      return res.redirect("/change-email");
+    }
+    return res.render("change-email-otp");
+  } catch (error) {
+    return res.redirect("/pageNotFound");
+  }
+};
+
 const changeEmailValid = async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
@@ -324,13 +433,16 @@ const changeEmailValid = async (req, res) => {
     }
 
     const otp = generateOtp();
-    const emailSent = await sendVerificationEmail(email, otp);
+    const emailSent = await sendVerificationEmail(email, otp, "changeEmail");
     if (emailSent) {
-      req.session.userOtp = otp;
-      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
-      req.session.email = email;
-      req.session.emailChangeVerified = false;
-      return res.render("change-email-otp");
+      createOtpSession(req, "changeEmail", { otp, email });
+      return req.session.save((err) => {
+        if (err) {
+          console.error("Session save error in changeEmailValid:", err);
+          return res.redirect("/pageNotFound");
+        }
+        return res.redirect("/change-email-otp");
+      });
     } else {
       return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("change-email", {
         message: "Failed to send OTP. Please try again"
@@ -344,14 +456,19 @@ const changeEmailValid = async (req, res) => {
 
 const verifyEmailOtp = async (req, res) => {
   try {
-    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    const otpCheck = verifyScopedOtp(req, "changeEmail", req.body.otp);
     if (otpCheck.valid) {
-      req.session.emailChangeVerified = true;
-      req.session.userOtp = null;
-      req.session.otpExpiresAt = null;
-      return res.json({
-        success: true,
-        redirectUrl: "/update-email"
+      return req.session.save((err) => {
+        if (err) {
+          return res.json({
+            success: false,
+            message: "An error occurred during verification. Please try again."
+          });
+        }
+        return res.json({
+          success: true,
+          redirectUrl: "/update-email"
+        });
       });
     } else {
       return res.json({
@@ -370,7 +487,8 @@ const verifyEmailOtp = async (req, res) => {
 
 const getUpdateEmailPage = async (req, res) => {
   try {
-    if (!req.session.emailChangeVerified) {
+    const sessionData = getOtpSession(req, "changeEmail");
+    if (!sessionData || !sessionData.verified) {
       return res.redirect("/change-email");
     }
     return res.render('update-email', { message: null });
@@ -382,7 +500,8 @@ const getUpdateEmailPage = async (req, res) => {
 
 const updateEmail = async (req, res) => {
   try {
-    if (!req.session.emailChangeVerified) {
+    const sessionData = getOtpSession(req, "changeEmail");
+    if (!sessionData || !sessionData.verified) {
       return res.redirect("/change-email");
     }
 
@@ -410,10 +529,7 @@ const updateEmail = async (req, res) => {
     }
 
     await User.findByIdAndUpdate(userId, { email: newEmail });
-    req.session.emailChangeVerified = false;
-    req.session.email = null;
-    req.session.userOtp = null;
-    req.session.otpExpiresAt = null;
+    clearOtpSession(req, "changeEmail");
 
     return res.redirect("/userProfile?tab=dashboard");
   } catch (error) {
@@ -426,6 +542,18 @@ const updateEmail = async (req, res) => {
 const changePassword = async (req, res) => {
   try {
     return res.render("change-password");
+  } catch (error) {
+    return res.redirect("/pageNotFound");
+  }
+};
+
+const getChangePasswordOtpPage = async (req, res) => {
+  try {
+    const sessionData = getOtpSession(req, "changePassword");
+    if (!sessionData || !sessionData.email) {
+      return res.redirect("/change-password");
+    }
+    return res.render("change-password-otp");
   } catch (error) {
     return res.redirect("/pageNotFound");
   }
@@ -459,14 +587,16 @@ const changePasswordValid = async (req, res) => {
     }
 
     const otp = generateOtp();
-    const emailSent = await sendVerificationEmail(email, otp);
+    const emailSent = await sendVerificationEmail(email, otp, "changePassword");
     if (emailSent) {
-      req.session.userOtp = otp;
-      req.session.otpExpiresAt = Date.now() + OTP_EXPIRY_MS;
-      req.session.email = email;
-      req.session.passwordResetVerified = false;
-
-      return res.render("change-password-otp");
+      createOtpSession(req, "changePassword", { otp, email });
+      return req.session.save((err) => {
+        if (err) {
+          console.error("Session save error in changePasswordValid:", err);
+          return res.redirect("/pageNotFound");
+        }
+        return res.redirect("/change-password-otp");
+      });
     } else {
       return res.status(STATUS_CODES.INTERNAL_SERVER_ERROR).render("change-password", {
         message: "Failed to send OTP. Please try again"
@@ -480,14 +610,19 @@ const changePasswordValid = async (req, res) => {
 
 const verifyChangePassOtp = (req, res) => {
   try {
-    const otpCheck = verifySessionOtp(req.body.otp, req.session.userOtp, req.session.otpExpiresAt);
+    const otpCheck = verifyScopedOtp(req, "changePassword", req.body.otp);
     if (otpCheck.valid) {
-      req.session.passwordResetVerified = true;
-      req.session.userOtp = null;
-      req.session.otpExpiresAt = null;
-      return res.json({
-        success: true,
-        redirectUrl: "/reset-password"
+      return req.session.save((err) => {
+        if (err) {
+          return res.json({
+            success: false,
+            message: "An error occurred during verification. Please try again."
+          });
+        }
+        return res.json({
+          success: true,
+          redirectUrl: "/reset-password"
+        });
       });
     } else {
       return res.json({
@@ -637,6 +772,7 @@ const deleteAddress = async (req, res) => {
 
 module.exports = {
   getForgotPassPage,
+  getForgotPassOtpPage,
   forgotEmailValid,
   verifyForgotPassOtp,
   getResetPassPage,
@@ -645,11 +781,13 @@ module.exports = {
   userProfile: loadUserProfile,
   updateProfile,
   changeEmail,
+  getChangeEmailOtpPage,
   changeEmailValid,
   verifyEmailOtp,
   getUpdateEmailPage,
   updateEmail,
   changePassword,
+  getChangePasswordOtpPage,
   changePasswordValid,
   verifyChangePassOtp,
   addAddress,

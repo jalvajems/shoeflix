@@ -25,6 +25,7 @@ router
   .get(userController.loadSignup)
   .post(userController.signup);
 
+router.get('/verify-otp', userController.loadVerifyOtp);
 router.post('/verify-otp', userController.verifyOtp);
 router.post('/resend-otp', userController.resendOtp);
 
@@ -88,16 +89,17 @@ router.get('/productDetails/:id', productController.productDetails);
 router.post('/submit-review',userAuth, productController.submitReview);
 router.get("/forgot-password", profileController.getForgotPassPage);
 router.post("/forgot-email-valid", profileController.forgotEmailValid);
+router.get("/forgot-pass-otp", profileController.getForgotPassOtpPage);
 router.post("/verify-passForgot-otp", profileController.verifyForgotPassOtp);
 router.get("/reset-password", profileController.getResetPassPage);
 router.post("/resend-forgot-otp", profileController.resendOtp);
 router.post("/reset-password", profileController.postNewPassword);
 router.get("/userProfile", userAuth, profileController.userProfile);
-router.get("/reset-password", profileController.getResetPassPage);
 
 router.route("/change-email")
   .get(userAuth, profileController.changeEmail)
   .post(userAuth, profileController.changeEmailValid);
+router.get("/change-email-otp", userAuth, profileController.getChangeEmailOtpPage);
 router.post("/verify-email-otp", userAuth, profileController.verifyEmailOtp);
 router.route("/update-email")
   .get(userAuth, profileController.getUpdateEmailPage)
@@ -106,6 +108,7 @@ router.route("/update-email")
 router.route("/change-password")
   .get(userAuth, profileController.changePassword)
   .post(userAuth, profileController.changePasswordValid);
+router.get("/change-password-otp", userAuth, profileController.getChangePasswordOtpPage);
 router.post("/verify-password-otp", userAuth, profileController.verifyChangePassOtp);
 
 

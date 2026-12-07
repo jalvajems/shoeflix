@@ -126,7 +126,7 @@
 <body>
     <div class="otp-container">
         <h2>OTP Verification Code</h2>
-        <form action="/verify-otp" method="POST" id="otp-form" onsubmit="return validateOTPForm()">
+        <form action="/verify-passForgot-otp" method="POST" id="otp-form" onsubmit="return validateOTPForm()">
             <div id="otp-inputs">
                 <input type="text" maxlength="1" class="otp-input" id="otp1" name="otp1" required>
                 <input type="text" maxlength="1" class="otp-input" id="otp2" name="otp2" required>
@@ -178,7 +178,8 @@
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json"
-                    }
+                    },
+                    body: JSON.stringify({ flow: "forgotPassword" })
                 });
 
                 const data = await response.json();
@@ -244,7 +245,16 @@
                 otpInput += input.value;
             });
 
-            fetch('/verify-PassForgot-otp', {
+            if (otpInput.length !== 6) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Invalid OTP',
+                    text: 'Please enter all 6 digits of the OTP'
+                });
+                return false;
+            }
+
+            fetch('/verify-passForgot-otp', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -266,15 +276,19 @@
                         Swal.fire({
                             icon: 'error',
                             title: 'Invalid OTP',
-                            text: 'Please enter the correct OTP'
+                            text: data.message || 'Please enter the correct OTP'
                         });
+                        otpInputs.forEach(input => {
+                            input.value = '';
+                        });
+                        otpInputs[0].focus();
                     }
                 })
                 .catch(() => {
                     Swal.fire({
                         icon: 'error',
                         title: 'Error',
-                        text: 'Invalid OTP'
+                        text: 'An error occurred during verification. Please try again.'
                     });
                 });
             return false;
